@@ -540,6 +540,7 @@ document.addEventListener("click",e=>{
   if(t.id==="signAgain"){signAgain();return}
   if(t.id==="toggleSrv"){S.useServer=!(S.useServer??!!SY.url);S.needSetup=false;render();return}
   if(t.id==="goSetup"){S.loginMode="setup";render();return}
+  if(t.id==="goDevReset"){S.loginMode="devreset";render();return}
   if(t.id==="cancelSetup"){S.loginMode=null;render();return}
   if(t.id==="signOut"){trySignOut();return}
   if(t.id==="updCheck"){checkUpdatesNow(t);return}
@@ -600,7 +601,7 @@ document.addEventListener("change",e=>{
   if(id==="logoIn"&&e.target.files[0]){uploadLogo(e.target.files[0]);e.target.value="";return}
   if(id==="r_from"||id==="r_to"||id==="r_tech"){S.rep[id.slice(2)]=e.target.value;render()}
 });
-document.addEventListener("submit",e=>{e.preventDefault();if(e.target.id==="partForm")savePart();else if(e.target.id==="jobForm")saveCard();else if(e.target.id==="setForm")saveSettings();else if(e.target.id==="loginForm")doLogin();else if(e.target.id==="setupForm")doSetup();else if(e.target.id==="teamForm")saveTeam();else if(e.target.id==="invForm")saveInvoice();else if(e.target.id==="coForm")saveCompany()});
+document.addEventListener("submit",e=>{e.preventDefault();if(e.target.id==="partForm")savePart();else if(e.target.id==="jobForm")saveCard();else if(e.target.id==="setForm")saveSettings();else if(e.target.id==="loginForm")doLogin();else if(e.target.id==="devResetForm")doDevReset();else if(e.target.id==="setupForm")doSetup();else if(e.target.id==="teamForm")saveTeam();else if(e.target.id==="invForm")saveInvoice();else if(e.target.id==="coForm")saveCompany()});
 
 /* ---------- form ---------- */
 const FIELD_NAMES={jobType:"job type",dept:"department",partsNeeded:"parts needed",km:"km",signName:"signed by",serviceCo:"service company",jobNo:"job number",date:"date",timeIn:"time in",timeOut:"time out",customer:"customer",site:"site",contact:"contact",custRef:"order no.",equipment:"equipment",model:"model",serial:"serial",fault:"fault",work:"work done",parts:"parts",notes:"notes"};
@@ -1754,7 +1755,7 @@ async function relayApi(path,body){
       if(String(body.password||"").length<DEV_MIN)throw {msg:`The developer password must be ${DEV_MIN} or more characters`};
       const sk=await devKey(body.password);setClub(sk);await carryOverCompanies();
       const before=LS("devPk");LS("devPk",CLUB.pk);
-      if(before&&before!==CLUB.pk)RL.afterEnter=()=>toast("This isn't the developer password used on this phone before. If your companies are missing, sign out and check the password");
+      if(before&&before!==CLUB.pk)RL.afterEnter=()=>toast("This isn't the developer password used on this phone before. If your companies are missing, sign out and tap Forgot the developer password");
       return {token:"relay",user:{id:"dev",name:"Developer",username:BASE.username,role:"dev",active:true,pv:1}}}
     const base=false,sk=await ticketLogin(body.username,body.password);
     if(!sk)throw {msg:"Wrong username or password"};
@@ -1806,6 +1807,14 @@ function loginView(){
   const srv=useSrv?`<label>Server address<input id="l_server" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc((S.loginDraft?.server??SY.url).replace(/^http:\/\//,""))}" placeholder="e.g. 192.168.1.20:8080"></label>`:"";
   const alt=SY.sameOrigin?"":`<button class="linkbtn" type="button" id="toggleSrv">${useSrv?"Sync phone to phone, without a server":"Use a company server instead"}</button>`;
   const direct=!SY.sameOrigin&&!useSrv;
+  if(S.loginMode==="devreset")return `<form id="devResetForm" class="stack" novalidate>
+    <div class="welcome"><h2>New developer password</h2><p>Your companies on this phone move to the new password. Their logins, technicians and job cards don't change.</p></div>
+    <div class="section"><fieldset><legend>Developer</legend>
+      <label>New password<input id="r_pass" type="password" autocomplete="new-password" placeholder="${DEV_MIN} or more characters"></label>
+      <label>Type it again<input id="r_pass2" type="password" autocomplete="new-password"></label>
+    </fieldset></div>
+    <button class="btn primary" type="submit" id="devResetBtn">Set new password</button>
+    <button class="btn" type="button" id="cancelSetup">Back to sign in</button></form>`;
   if(S.loginMode==="setup")return `<form id="setupForm" class="stack" novalidate>
     <div class="welcome"><h2>${direct?"Start a new company":"Set up the admin"}</h2><p>The admin sees every technician's job cards and gives each technician a login. ${direct?"Do this once, on the admin's phone. The technicians then just sign in.":"You only do this once."}</p></div>
     <div class="section"><fieldset><legend>Admin account</legend>
@@ -1823,8 +1832,31 @@ function loginView(){
       <label>Password<input id="l_pass" type="password" autocomplete="current-password"></label>
     </fieldset></div>
     <button class="btn primary" type="submit" id="loginBtn">Sign in</button>
+    ${direct&&devOnPhone()?`<button class="linkbtn" type="button" id="goDevReset">Forgot the developer password?</button>`:""}
     ${direct?"":S.needSetup?`<button class="btn" type="button" id="goSetup">Set up the admin account</button><p class="hint">No admin has been set up on this server yet.</p>`:""}
     ${alt}</form>`;
+}
+/* Forgotten developer password: the phone the developer uses still holds the companies (and the old key).
+   A new password makes a new developer space and the companies are copied into it. Only works on that phone. */
+function devCompaniesHere(){return [...db.entries()].filter(([p,d])=>p.startsWith("companies/")&&d&&d.sk)}
+function devOnPhone(){return !!LS("devPk")&&!!db&&(LS("lastUser")==="dev")}
+async function doDevReset(){
+  const pw=$("#r_pass").value,pw2=$("#r_pass2").value;
+  if(pw.length<DEV_MIN){toast(`Use a password of ${DEV_MIN} or more characters`);return}
+  if(pw!==pw2){toast("The two passwords don't match");return}
+  const b=$("#devResetBtn");b.disabled=true;b.textContent="Moving your companies…";
+  try{
+    const found=new Map(devCompaniesHere());
+    const old=CLUB&&CLUB.pk===LS("devPk")?CLUB:null; // the developer key this phone last used: read anything not on the phone yet
+    if(old&&hasNT()&&navigator.onLine!==false){try{
+      const evs=await rpool().querySync(RELAYS,{kinds:[REC_KIND],authors:[old.pk],"#t":[APP_T]},{maxWait:8000});const ts={};
+      for(const e of evs){try{const r=await readEv(e,old);if(r&&typeof r.p==="string"&&r.p.startsWith("companies/")&&!(ts[r.p]>=r.ts)){ts[r.p]=r.ts;if(r.d&&r.d.sk&&!found.has(r.p))found.set(r.p,r.d)}}catch(_){}}}catch(_){}}
+    if(!found.size)throw {msg:"There are no companies saved on this phone to move. Use the phone you normally sign in as developer on"};
+    const res=await api("/api/login",{username:BASE.username,password:pw});
+    const list=[...found.entries()];
+    RL.afterEnter=async()=>{for(const [p,d] of list)await db.doc(p).set(d);syncNow();toast(`New password set. ${list.length} compan${list.length===1?"y":"ies"} moved over`)};
+    S.loginMode=null;await enter(res.token,res.user);
+  }catch(err){toast(errMsg(err,"Couldn't set the new password. Try again"));const x=$("#devResetBtn");if(x){x.disabled=false;x.textContent="Set new password"}}
 }
 async function checkSetup(){
   if(!SY.url)return;
