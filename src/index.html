@@ -1978,7 +1978,7 @@ function accountSection(){
    Every company's phones quietly tell the developer about their company (name, admin and its key), encrypted so only
    the developer can read it. If the developer's list is ever lost, signing in as developer brings the companies back. */
 const DEV_PKS=[/* developer codes, from Settings on the developer's phone */
-  "d8a908901501741682afb8699a872cb76c8aac33251dd372b1ab1c85c8598914", // Fred, 1 Dec 2026
+  "2416249c5aea0614d631f4a783c3c29fe1aec456f081d700fd157d679e50a6be", // Fred, 1 Dec 2026
   ...(()=>{try{return (new URLSearchParams(location.search).get("devpk")||"").split(",").filter(x=>/^[0-9a-f]{64}$/.test(x))}catch(_){return []}})()];
 const LINK_T="mjc-link";
 async function linkToDev(){
