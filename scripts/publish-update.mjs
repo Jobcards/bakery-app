@@ -28,7 +28,11 @@ const remote = process.env.UPDATE_REMOTE || `https://x-access-token:${TOKEN}@git
 let prev = null;
 try { prev = JSON.parse(execSync(`git fetch -q --depth 1 ${remote} updates && git show FETCH_HEAD:update.json`, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); } catch (_) {}
 const HASH_V = 2; // how nativeHash is worked out; a change in the formula alone doesn't force an APK
-const minNative = prev && (prev.nativeHash === nativeHash || (prev.hashV || 1) !== HASH_V) ? prev.minNative : BUILD;
+// Phones never have to install a new APK to get an update: every update runs on any APK from 1.0.12 (the first with
+// automatic updates). New features that need something new inside the APK check for it and stay hidden on older APKs.
+// Only set FORCE_APK=1 for a change that truly can't run on older APKs (they'd be asked to install the new APK).
+const FLOOR = 12;
+const minNative = process.env.FORCE_APK === "1" ? BUILD : FLOOR;
 
 const out = "/tmp/update-channel";
 rmSync(out, { recursive: true, force: true }); mkdirSync(out);

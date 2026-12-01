@@ -375,7 +375,7 @@ function detailView(){
       <span class="jn">${esc(c.jobNo)}</span>
       <h2>${esc(c.customer||"No customer")}</h2>${c.site?`<span class="site">${esc(c.site)}</span>`:""}
     </div>
-    <div class="actions"><button class="btn primary" id="pdfOne" type="button">${ic("share")}Send PDF</button><button class="btn" id="printOne" type="button">${ic("print")}Print</button><button class="btn" id="copyOne" type="button">${ic("share")}WhatsApp text</button>${canWrite?`<button class="btn" id="editOne" type="button">${ic("edit")}Edit</button>`:""}${quoOn()?(quoFor(c.id)?`<button class="btn" type="button" data-quo="${esc(quoFor(c.id).id)}">${ic("doc")}Quote ${esc(quoFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newquo="${esc(c.id)}">${ic("doc")}Create quote</button>`):""}${invOn()&&c.status==="done"?(invFor(c.id)?`<button class="btn" type="button" data-inv="${esc(invFor(c.id).id)}">${ic("doc")}Invoice ${esc(invFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newinv="${esc(c.id)}">${ic("doc")}Create invoice</button>`):""}</div>
+    <div class="actions"><button class="btn primary" id="pdfOne" type="button">${ic("share")}Send PDF</button>${!window.Native?.isNative()||window.Native.canPrint?.()?`<button class="btn" id="printOne" type="button">${ic("print")}Print</button>`:""}<button class="btn" id="copyOne" type="button">${ic("share")}WhatsApp text</button>${canWrite?`<button class="btn" id="editOne" type="button">${ic("edit")}Edit</button>`:""}${quoOn()?(quoFor(c.id)?`<button class="btn" type="button" data-quo="${esc(quoFor(c.id).id)}">${ic("doc")}Quote ${esc(quoFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newquo="${esc(c.id)}">${ic("doc")}Create quote</button>`):""}${invOn()&&c.status==="done"?(invFor(c.id)?`<button class="btn" type="button" data-inv="${esc(invFor(c.id).id)}">${ic("doc")}Invoice ${esc(invFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newinv="${esc(c.id)}">${ic("doc")}Create invoice</button>`):""}</div>
     <div class="section"><dl class="kv">
       <dt>Date</dt><dd>${fmtDate(c.date)}</dd>
       ${c.jobType?`<dt>Type of job</dt><dd>${esc(labelsOf(c.jobType,JOBTYPES).join(", "))}</dd>`:""}
@@ -540,6 +540,7 @@ document.addEventListener("click",e=>{
   if(t.id==="signAgain"){signAgain();return}
   if(t.id==="toggleSrv"){S.useServer=!(S.useServer??!!SY.url);S.needSetup=false;render();return}
   if(t.id==="goSetup"){S.loginMode="setup";render();return}
+  if(t.id==="copyDevCode"){copyText(CLUB?.pk||"");return}
   if(t.id==="goDevReset"){S.loginMode="devreset";render();return}
   if(t.id==="cancelSetup"){S.loginMode=null;render();return}
   if(t.id==="signOut"){trySignOut();return}
@@ -1967,9 +1968,41 @@ function accountSection(){
       <dl class="kv"><dt>Name</dt><dd>${esc(S.myName)}</dd><dt>Username</dt><dd>${esc(profile?.username||"")}</dd><dt>Role</dt><dd>${isDev?"Developer":isAdmin?"Company admin":"Technician"}</dd><dt>Syncs</dt><dd>${relayMode()?"Phone to phone, no server":"To "+esc(SY.url.replace(/^https?:\/\//,""))}</dd><dt>App version</dt><dd id="appVer">1.0.${esc(String(window.APP_BUILD||0))}</dd><dt>Waiting to sync</dt><dd>${n?n+" change"+(n===1?"":"s"):"Nothing"}</dd></dl>
       <p class="hint">${isDev?"You add companies and their admin logins. Each company only sees its own job cards.":isAdmin?"You see every technician's job cards in your company.":"Your job cards are saved on this phone and go to the admin when the phone is online."}</p>
       ${!isDev&&window.Native?.isNative()&&flavorFor(S.company)!==window.APP_FLAVOR?`<p class="hint warn">${esc(S.company.name||"Your company")} uses the ${flavorFor(S.company)==="general"?"Job Cards":"Macadams Job Cards"} app. Make sure everything has synced, install it from <a href="${APK_LINK[flavorFor(S.company)]}">this link</a>, sign in there, then remove this one.</p>`:""}
+      ${isDev&&CLUB?`<div class="stack" style="gap:6px"><span class="lbl">Developer code</span><span class="mono" id="devCode" style="overflow-wrap:anywhere;font-size:.85rem">${esc(CLUB.pk)}</span><div class="row"><button class="btn icon-btn" id="copyDevCode" type="button">${ic("share")}Copy developer code</button></div><p class="hint">Companies link themselves to the developer with this code. It's safe to share: it can't be used to sign in.</p></div>`:""}
       ${isAdmin&&!isDev?`<div class="row"><button class="btn icon-btn" id="shareApp" type="button">${ic("share")}Share the app link with a tech</button></div>`:""}
       <div class="row"><button class="btn" id="updCheck" type="button">Check for updates</button><button class="btn" id="syncBtn" type="button">Sync now</button><button class="btn" id="signOut" type="button">Sign out</button></div>
     </fieldset></div>`;
+}
+
+/* ---------- link to developer ----------
+   Every company's phones quietly tell the developer about their company (name, admin and its key), encrypted so only
+   the developer can read it. If the developer's list is ever lost, signing in as developer brings the companies back. */
+const DEV_PKS=[/* developer codes, from Settings on the developer's phone */
+  ...(()=>{try{return (new URLSearchParams(location.search).get("devpk")||"").split(",").filter(x=>/^[0-9a-f]{64}$/.test(x))}catch(_){return []}})()];
+const LINK_T="mjc-link";
+async function linkToDev(){
+  if(!relayMode()||isDev||!profile||!CLUB||!hasNT()||!DEV_PKS.length||navigator.onLine===false)return;
+  const co=db.peek("settings/company")||{},inv=db.peek("settings/invoicing")||{},users=(db.peek("settings/users")||{}).list||[],acc=db.peek("settings/account")||{};
+  if(!co.name)return; // company details not on this phone yet: try again later
+  const adm=users.find(u=>u.role==="admin")||{};
+  const rec={name:co.name,details:co.footer||"",showMac:co.showMac!==false,depts:Array.isArray(co.depts)?co.depts:null,machines:co.machines!==false,logoId:co.logoId||"",
+    currency:inv.currency||"ZAR",invoicing:!!inv.enabled,quotes:!!inv.quotes,adminName:adm.name||"",adminUser:adm.username||"",adminId:adm.id||"",active:acc.active!==false,sk:CLUB.sk,at:Date.now()};
+  const sig=JSON.stringify([rec.name,rec.adminUser,rec.active]);
+  for(const dpk of DEV_PKS){const flag="devLink:"+dpk.slice(0,16)+":"+CLUB.pk.slice(0,16);if(LS(flag)===sig)continue;
+    try{await publish(NT.finalizeEvent({kind:REC_KIND,created_at:Math.floor(Date.now()/1000),tags:[["d",LINK_T+"|"+dpk.slice(0,16)],["t",LINK_T],["p",dpk]],
+      content:NT.nip44.encrypt(JSON.stringify(rec),NT.nip44.getConversationKey(skB(),dpk))},skB()));LS(flag,sig)}catch(_){}}
+}
+async function pullLinks(){
+  if(!isDev||!CLUB||!hasNT()||!relayMode())return;
+  try{const evs=await rpool().querySync(RELAYS,{kinds:[REC_KIND],"#p":[CLUB.pk],"#t":[LINK_T]},{maxWait:10000});
+    if(!isDev)return;
+    const have=new Set([...db.entries()].filter(([p,d])=>p.startsWith("companies/")&&d&&d.sk).map(([p,d])=>d.sk));let n=0;
+    for(const e of evs){try{
+      const r=JSON.parse(NT.nip44.decrypt(e.content,NT.nip44.getConversationKey(skB(),e.pubkey)));
+      if(!r||!r.sk||have.has(r.sk)||NT.getPublicKey(NT.hexToBytes(r.sk))!==e.pubkey)continue; // must come from the company itself
+      have.add(r.sk);const {at,...c}=r;if(!c.depts)delete c.depts;
+      await db.doc("companies/c"+e.pubkey.slice(0,12)).set({...c,logoThumb:"",createdAt:at||Date.now(),linked:true});n++}catch(_){}}
+    if(n)toast(`${n} compan${n===1?"y":"ies"} linked back to you`)}catch(_){}
 }
 
 /* ---------- data ---------- */
@@ -1979,7 +2012,8 @@ function stopData(){
   S.company={name:"",footer:"",logoId:"",logoUrl:"",brandLogos:[]};S.cards=[];S.customers=[];S.invoices=[];S.quotes=[];S.invCfg=null;S.companies=[];S.coForm=null;S.invForm=null;S.pick=null;S.vans={};S.techs=[];S.team=[];S.loaded=false;S.error=null;S.form=null;S.partForm=null;S.teamForm=null;S.detailId=null;
 }
 function startData(){
-  if(isDev){unsubs.push(db.collection("companies").onSnapshot(snap=>{S.companies=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.sk);softRender()}));return}
+  if(isDev){unsubs.push(db.collection("companies").onSnapshot(snap=>{S.companies=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.sk);softRender()}));setTimeout(pullLinks,1500);return}
+  setTimeout(linkToDev,4000);setTimeout(linkToDev,30000);
   watchLogin();
   unsubs.push(db.doc("settings/account").onSnapshot(s=>{if(profile&&s.exists&&s.data().active===false)forceSignOut("This company's access is switched off. Speak to Macadams")}));
   unsubs.push(db.doc("settings/invoicing").onSnapshot(s=>{S.invCfg=s.exists?s.data():null;setTab(S.view);softRender()}));
