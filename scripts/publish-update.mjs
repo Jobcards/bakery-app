@@ -20,7 +20,7 @@ const h = createHash("sha256");
 h.update(JSON.stringify(caps));
 // only what the web app relies on inside the APK: the Capacitor plugins and app settings.
 // Icons, signing and build steps don't change what the app can run, so they never force an APK on the phones.
-for (const f of ["capacitor.config.json"])
+for (const f of ["capacitor.config.json", "native/PrintPlugin.java"]) // our own Android code (print button)
   if (existsSync(f)) { h.update(f); h.update(readFileSync(f)); }
 const nativeHash = h.digest("hex").slice(0, 16);
 

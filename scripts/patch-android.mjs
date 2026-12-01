@@ -1,6 +1,7 @@
 // Run after `npx cap add android`: camera permission and a version number that goes up every build,
 // so a new APK installs over the old one and keeps the job cards on the phone.
-import { readFileSync, writeFileSync, cpSync } from "node:fs";
+import { readFileSync, writeFileSync, cpSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 // Icon and splash screen: Macadams for the Macadams version, the clipboard for the general Job Cards version
 const FLAVOR = process.env.FLAVOR === "general" ? "general" : "macadams";
 cpSync(FLAVOR === "general" ? "resources/android-general" : "resources/android", "android/app/src/main/res", { recursive: true });
@@ -28,4 +29,22 @@ if (ks && !g.includes("SIGNING_KEYSTORE")) {
     }`);
 }
 writeFileSync(gradle, g);
+// Print button: our own small plugin (native/PrintPlugin.java), registered in MainActivity
+mkdirSync("android/app/src/main/java/app/jobcards/print", { recursive: true });
+cpSync("native/PrintPlugin.java", "android/app/src/main/java/app/jobcards/print/PrintPlugin.java");
+const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
+const act = walk("android/app/src/main/java").find((f) => f.endsWith("MainActivity.java"));
+if (!act) throw new Error("MainActivity.java not found");
+let a = readFileSync(act, "utf8");
+if (!a.includes("PrintPlugin")) {
+  a = a.replace(/public class MainActivity extends BridgeActivity\s*\{\s*\}/, `public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(android.os.Bundle savedInstanceState) {
+        registerPlugin(app.jobcards.print.PrintPlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+}`);
+  if (!a.includes("PrintPlugin")) throw new Error("Couldn't add the print plugin to MainActivity");
+  writeFileSync(act, a);
+}
 console.log(`Android patched (${FLAVOR}): versionCode ${code}`);

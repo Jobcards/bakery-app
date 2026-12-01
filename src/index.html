@@ -120,6 +120,8 @@ legend{font-size:1.08rem;font-weight:800;color:var(--navy);padding:0;margin-bott
 .section{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px}
 label{display:flex;flex-direction:column;gap:6px;font-size:.88rem;font-weight:600;color:var(--ink);min-width:0}
 label input,label select,label textarea{font-weight:400;font-size:1rem;color:var(--ink);background:#F7F9FC;border:1.5px solid var(--line);border-radius:var(--r);padding:11px 12px;min-height:48px;width:100%}
+.asgq{font-weight:400;font-size:1rem;background:#F7F9FC;border:1.5px solid var(--line);border-radius:var(--r);padding:8px 10px;min-height:44px;width:4.5em}.asgq:focus{border-color:var(--navy);background:#fff;outline:none}
+.asgc{width:26px;height:26px;accent-color:var(--navy)}
 label input:focus,label select:focus,label textarea:focus{border-color:var(--navy);background:#fff;outline:none}
 textarea{resize:vertical;min-height:88px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -307,7 +309,7 @@ function newJobNo(){const b=myBlock();let last=+LS("lastNo:"+meId)||0;
   return String(b*10000+Math.min(9999,last+1)).padStart(6,"0")}
 
 /* ---------- rendering ---------- */
-const ICONS={machine:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M8 13h8v4H8z"/>',person:'<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-3.5 4-5 7-5s6 1.5 7 5"/>',camera:'<path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',doc:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>',share:'<path d="M4 13v7h16v-7M12 15V3M7 8l5-5 5 5"/>',edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',back:'<path d="M15 5l-7 7 7 7"/>',plus:'<path d="M12 5v14M5 12h14"/>'};
+const ICONS={machine:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M8 13h8v4H8z"/>',person:'<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-3.5 4-5 7-5s6 1.5 7 5"/>',camera:'<path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',doc:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>',share:'<path d="M4 13v7h16v-7M12 15V3M7 8l5-5 5 5"/>',edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',back:'<path d="M15 5l-7 7 7 7"/>',plus:'<path d="M12 5v14M5 12h14"/>',print:'<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>'};
 const ic=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 const TITLES={list:"Job cards",detail:"Job card",van:"Van stock",reports:"Reports",settings:"Settings",who:"Welcome",login:"Sign in",wait:"Job cards",team:"Technicians",cust:"Customers",customer:"Customer",inv:"Invoices",invform:"Invoice",invview:"Invoice",quoview:"Quote",dev:"Companies"};
 function dayLabel(d){if(!d)return "No date";if(d===today())return "Today";const y=new Date();y.setDate(y.getDate()-1);if(d===y.toLocaleDateString("en-CA"))return "Yesterday";return new Date(d+"T00:00").toLocaleDateString("en-ZA",{weekday:"short",day:"numeric",month:"short"})}
@@ -373,7 +375,7 @@ function detailView(){
       <span class="jn">${esc(c.jobNo)}</span>
       <h2>${esc(c.customer||"No customer")}</h2>${c.site?`<span class="site">${esc(c.site)}</span>`:""}
     </div>
-    <div class="actions"><button class="btn primary" id="pdfOne" type="button">PDF report</button><button class="btn" id="copyOne" type="button">${ic("share")}WhatsApp text</button>${canWrite?`<button class="btn" id="editOne" type="button">${ic("edit")}Edit</button>`:""}${quoOn()?(quoFor(c.id)?`<button class="btn" type="button" data-quo="${esc(quoFor(c.id).id)}">${ic("doc")}Quote ${esc(quoFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newquo="${esc(c.id)}">${ic("doc")}Create quote</button>`):""}${invOn()&&c.status==="done"?(invFor(c.id)?`<button class="btn" type="button" data-inv="${esc(invFor(c.id).id)}">${ic("doc")}Invoice ${esc(invFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newinv="${esc(c.id)}">${ic("doc")}Create invoice</button>`):""}</div>
+    <div class="actions"><button class="btn primary" id="pdfOne" type="button">${ic("share")}Send PDF</button><button class="btn" id="printOne" type="button">${ic("print")}Print</button><button class="btn" id="copyOne" type="button">${ic("share")}WhatsApp text</button>${canWrite?`<button class="btn" id="editOne" type="button">${ic("edit")}Edit</button>`:""}${quoOn()?(quoFor(c.id)?`<button class="btn" type="button" data-quo="${esc(quoFor(c.id).id)}">${ic("doc")}Quote ${esc(quoFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newquo="${esc(c.id)}">${ic("doc")}Create quote</button>`):""}${invOn()&&c.status==="done"?(invFor(c.id)?`<button class="btn" type="button" data-inv="${esc(invFor(c.id).id)}">${ic("doc")}Invoice ${esc(invFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newinv="${esc(c.id)}">${ic("doc")}Create invoice</button>`):""}</div>
     <div class="section"><dl class="kv">
       <dt>Date</dt><dd>${fmtDate(c.date)}</dd>
       ${c.jobType?`<dt>Type of job</dt><dd>${esc(labelsOf(c.jobType,JOBTYPES).join(", "))}</dd>`:""}
@@ -550,9 +552,10 @@ document.addEventListener("click",e=>{
   if(t.dataset.toggle){toggleTech(t.dataset.toggle);return}
   if(t.id==="tabList"){S.view="list";render()}
   else if(t.id==="tabReports"){S.view="reports";render()}
-  else if(t.id==="tabVan"){S.view="van";S.partForm=null;if(!S.vanTech)S.vanTech=meId;subVan(S.vanTech);render()}
-  else if(t.id==="addPart"){S.partForm={partNo:"",desc:"",qty:0,min:1};render()}
-  else if(t.dataset.editpart){const pt=(S.vans[S.vanTech]||[]).find(x=>x.id===t.dataset.editpart);if(pt){S.partForm={...pt};render()}}
+  else if(t.id==="tabVan"){S.view="van";S.partForm=null;if(!S.vanTech)S.vanTech=meId;subVan(S.vanTech);if(isAdmin)S.techs.forEach(subVan);render()}
+  else if(t.id==="addPart"){S.partForm={partNo:"",desc:"",qty:0,min:1};S.partTab="part";render()}
+  else if(t.dataset.ptab){setPartTab(t.dataset.ptab)}
+  else if(t.dataset.editpart){const pt=(S.vans[S.vanTech]||[]).find(x=>x.id===t.dataset.editpart);if(pt){S.partForm={...pt};S.partTab="part";render()}}
   else if(t.id==="cancelPart"){S.partForm=null;render()}
   else if(t.id==="delPart")deletePart();
   else if(t.dataset.inc)bumpQty(t.dataset.inc,+t.dataset.d);
@@ -572,6 +575,7 @@ document.addEventListener("click",e=>{
   else if(t.id==="cancelForm"){S.view=S.form?.id?"detail":"list";S.form=null;render()}
   else if(t.dataset.rm!=null){S.form.photos.splice(+t.dataset.rm,1);renderPhotos()}
   else if(t.id==="pdfOne"){const c=S.cards.find(c=>c.id===S.detailId);bb("pdf",[c?.jobNo,c?.customer].filter(Boolean).join(" · "),c?.jobNo||"");pdfJob(c,t)}
+  else if(t.id==="printOne"){const c=S.cards.find(c=>c.id===S.detailId);bb("print",[c?.jobNo,c?.customer].filter(Boolean).join(" · "),c?.jobNo||"");pdfJob(c,t,"print")}
   else if(t.id==="copyOne"){const c=S.cards.find(c=>c.id===S.detailId);bb("share",[c?.jobNo,c?.customer].filter(Boolean).join(" · "),c?.jobNo||"");copyText(jobText(c))}
   else if(t.id==="pdfSum")pdfSummary(t);
   else if(t.id==="copySum")copyText(summaryText());
@@ -583,6 +587,8 @@ document.addEventListener("input",e=>{
   else if(e.target.id==="q"){S.q=e.target.value;const pos=e.target.selectionStart;render();const q=$("#q");q.focus();try{q.setSelectionRange(pos,pos)}catch(_){}}
   else if(e.target.id==="vq"){S.vanQ=e.target.value;const pos=e.target.selectionStart;render();const q=$("#vq");q.focus();try{q.setSelectionRange(pos,pos)}catch(_){}}
   else if(e.target.dataset.cap!=null){S.form.photos[+e.target.dataset.cap].caption=e.target.value}
+  else if(["p_cost","p_mk","p_price"].includes(e.target.id))markupInput(e.target.id);
+  else if(e.target.dataset.asgq){const c=document.querySelector(`[data-asg="${e.target.dataset.asgq}"]`);if(c)c.checked=(parseInt(e.target.value)||0)>0}
 });
 document.addEventListener("change",e=>{
   if(S.bb&&["bbWho","bbKind","bbDays"].includes(e.target.id)){const v=e.target.value;if(e.target.id==="bbWho")S.bb.who=v;else if(e.target.id==="bbKind")S.bb.kind=v;else{S.bb.days=+v;loadBB();return}render();return}
@@ -699,15 +705,31 @@ function vanView(){
   const list=S.vans[tid];const mine=tid===meId;
   const who=mine?"My van":`${esc(techName(tid))}'s van`;
   const sel=S.techs.length>1?`<label>Van<select id="vanTechSel">${S.techs.map(t=>`<option value="${esc(t)}" ${t===tid?"selected":""}>${t===meId?"My van":esc(techName(t))}</option>`).join("")}</select></label>`:"";
-  if(S.partForm){const p=S.partForm;return `<form id="partForm" class="stack" novalidate>
+  if(S.partForm){const p=S.partForm,tab=isAdmin?(S.partTab||"part"):"part",num=(id,v,more)=>`<input id="${id}" type="number" inputmode="decimal" step="any" min="0" value="${esc(v||"")}" placeholder="0.00"${more||""}>`;
+    const others=isAdmin?S.techs.filter(t=>t!==tid):[];
+    const onVan=t=>(S.vans[t]||[]).find(x=>(p.id&&x.id===p.id)||(p.partNo&&(x.partNo||"").toLowerCase()===p.partNo.toLowerCase()));
+    return `<form id="partForm" class="stack" novalidate>
     <div class="formbar"><button class="btn icon-btn" id="cancelPart" type="button">Cancel</button><b>${p.id?"Edit part":"Add part"} · ${who}</b><button class="btn primary icon-btn" type="submit">Save</button></div>
+    ${isAdmin?`<div class="chips" role="tablist"><button type="button" class="chip" role="tab" data-ptab="part" aria-pressed="${tab==="part"}">Part and vans</button><button type="button" class="chip" role="tab" data-ptab="markup" aria-pressed="${tab==="markup"}">Mark-up and price</button></div>`:""}
+    <div class="stack" data-ppane="part" ${tab==="part"?"":"hidden"}>
     <div class="section"><fieldset><legend>Part</legend>
       <label>Part no.<input id="p_partNo" value="${esc(p.partNo)}" required></label>
       <label>Description<input id="p_desc" value="${esc(p.desc)}" placeholder="e.g. Oven door seal"></label>
-      <div class="grid2"><label>Qty on van<input id="p_qty" type="number" inputmode="numeric" min="0" value="${esc(p.qty)}"></label><label>Re-order at<input id="p_min" type="number" inputmode="numeric" min="0" value="${esc(p.min)}"></label></div>
-      <label>Selling price each, excl. VAT<input id="p_price" type="number" inputmode="decimal" step="any" min="0" value="${esc(p.price||"")}" placeholder="0.00"></label>
+      <div class="grid2"><label>Qty on ${mine?"my van":"this van"}<input id="p_qty" type="number" inputmode="numeric" min="0" value="${esc(p.qty)}"></label><label>Re-order at<input id="p_min" type="number" inputmode="numeric" min="0" value="${esc(p.min)}"></label></div>
+      ${isAdmin?"":`<label>Selling price each, excl. VAT${num("p_price",p.price)}</label>`}
     </fieldset></div>
-    ${p.id?`<div><button class="btn danger" id="delPart" type="button">Remove part from van</button></div>`:""}
+    ${others.length?`<div class="section"><fieldset><legend>${p.id?"Also put it on these vans":"Put it on these vans too"}</legend>
+      <p class="hint">Tick each technician who carries this part and how many go on their van. They see it under Van stock once their phone syncs.</p>
+      <div class="stack" style="gap:8px">${others.map(t=>{const h=onVan(t);return `<div class="part"><div class="pd"><b>${esc(techName(t))}</b>${h?`<span>Already on this van (${+h.qty||0})</span>`:""}</div>${h?"":`<div class="row" style="gap:8px;align-items:center"><input class="asgq" type="number" inputmode="numeric" min="0" value="1" data-asgq="${esc(t)}" aria-label="How many for ${esc(techName(t))}"><input class="asgc" type="checkbox" data-asg="${esc(t)}" aria-label="Put it on ${esc(techName(t))}'s van"></div>`}</div>`}).join("")}</div>
+    </fieldset></div>`:""}
+    </div>
+    ${isAdmin?`<div class="stack" data-ppane="markup" ${tab==="markup"?"":"hidden"}><div class="section"><fieldset><legend>Mark-up</legend>
+      <label>Cost price each, excl. VAT${num("p_cost",p.cost)}</label>
+      <div class="grid2"><label>Mark-up (%)<input id="p_mk" type="number" inputmode="decimal" step="any" min="0" value="${esc(p.markup??"")}" placeholder="e.g. 30"></label><label>Selling price each${num("p_price",p.price)}</label></div>
+      <p class="hint">All prices exclude VAT. Fill in the cost and the mark-up and the selling price works itself out, or type the selling price and the mark-up follows. The selling price goes on job cards, quotes and invoices. Technicians don't see the cost or the mark-up.</p>
+      ${p.id&&others.some(t=>(S.vans[t]||[]).some(x=>x.id===p.id))?`<p class="hint">This price is changed on every van that carries this part.</p>`:""}
+    </fieldset></div></div>`:""}
+    ${p.id?`<div><button class="btn danger" id="delPart" type="button">Remove part from ${mine?"my van":"this van"}</button></div>`:""}
   </form>`}
   const q=S.vanQ.trim().toLowerCase();
   const rows=(list||[]).filter(p=>!q||[p.partNo,p.desc].join(" ").toLowerCase().includes(q));
@@ -715,19 +737,35 @@ function vanView(){
   let body;
   if(!list)body=`<div class="empty"><p>Loading van stock…</p></div>`;
   else if(!list.length)body=`<div class="empty"><h2>No parts on this van yet</h2><p>Add the parts carried on the van with their quantities. Parts picked on a job card come off this list.</p></div>`;
-  else body=rows.length?rows.map(p=>{const isLow=(+p.qty||0)<=(+p.min||0);return `<div class="part${isLow?" low":""}"><button class="pd" type="button" data-editpart="${esc(p.id)}"><b>${esc(p.desc||p.partNo)}</b><span class="mono">${esc(p.partNo)}</span>${isLow?` <span class="pill s-follow">Re-order</span>`:""}</button><div class="qty"><button type="button" data-inc="${esc(p.id)}" data-d="-1" aria-label="One less">−</button><output>${+p.qty||0}</output><button type="button" data-inc="${esc(p.id)}" data-d="1" aria-label="One more">+</button></div></div>`}).join(""):`<div class="empty"><p>No parts match this search.</p></div>`;
+  else body=rows.length?rows.map(p=>{const isLow=(+p.qty||0)<=(+p.min||0);return `<div class="part${isLow?" low":""}"><button class="pd" type="button" data-editpart="${esc(p.id)}"><b>${esc(p.desc||p.partNo)}</b><span class="mono">${esc(p.partNo)}</span>${+p.price?`<span>, ${money(p.price)}${isAdmin&&+p.markup?` (${+p.markup}% mark-up)`:""}</span>`:""}${isLow?` <span class="pill s-follow">Re-order</span>`:""}</button><div class="qty"><button type="button" data-inc="${esc(p.id)}" data-d="-1" aria-label="One less">−</button><output>${+p.qty||0}</output><button type="button" data-inc="${esc(p.id)}" data-d="1" aria-label="One more">+</button></div></div>`}).join(""):`<div class="empty"><p>No parts match this search.</p></div>`;
   return `<div class="stack">${sel}
     <div class="stats"><div class="stat"><b>${list?.length||0}</b><span>Parts</span></div><div class="stat"><b>${(list||[]).reduce((a,p)=>a+(+p.qty||0),0)}</b><span>Items on van</span></div><div class="stat"><b>${low}</b><span>To re-order</span></div></div>
     <div class="row"><input class="search" id="vq" type="search" placeholder="Search part no. or description" value="${esc(S.vanQ)}" aria-label="Search van stock">${canWrite?`<button class="btn primary" id="addPart" type="button">${ic("plus")}Add part</button>`:""}</div>
     ${body}</div>`;
 }
 async function savePart(){
-  const v=id=>$("#"+id).value.trim();const partNo=v("p_partNo");
-  if(!partNo){toast("Add a part number");return}
-  const data={partNo,desc:v("p_desc"),qty:Math.max(0,parseInt(v("p_qty"))||0),min:Math.max(0,parseInt(v("p_min"))||0),price:Math.max(0,parseFloat(v("p_price"))||0),updatedAt:Date.now()};
-  const col=db.collection(`vanstock/${S.vanTech}/parts`);
-  try{if(S.partForm.id)await col.doc(S.partForm.id).set(data);else await col.add(data);S.partForm=null;toast("Part saved");render()}
-  catch(_){toast("Couldn't save the part. Check your signal")}
+  const v=id=>($("#"+id)?.value||"").trim(),n=id=>Math.max(0,parseFloat(v(id))||0),partNo=v("p_partNo"),ex=S.partForm;
+  if(!partNo){if(isAdmin)setPartTab("part");toast("Add a part number");return}
+  const now=Date.now(),shared={partNo,desc:v("p_desc"),price:n("p_price"),cost:isAdmin?n("p_cost"):(+ex.cost||0),markup:isAdmin?(v("p_mk")===""?null:n("p_mk")):(ex.markup??null),updatedAt:now};
+  const data={...shared,qty:Math.max(0,parseInt(v("p_qty"))||0),min:Math.max(0,parseInt(v("p_min"))||0)};
+  const asg=isAdmin?[...document.querySelectorAll("[data-asg]")].filter(x=>x.checked).map(x=>({t:x.dataset.asg,q:Math.max(0,parseInt(document.querySelector(`[data-asgq="${x.dataset.asg}"]`)?.value)||0)})):[];
+  const id=ex.id||newId();let err=false;
+  try{await db.collection(`vanstock/${S.vanTech}/parts`).doc(id).set(data)}catch(_){toast("Couldn't save the part. Check your signal");return}
+  if(isAdmin){
+    // same part on other vans: keep its name and price the same everywhere
+    for(const t of S.techs){if(t===S.vanTech||asg.some(a=>a.t===t))continue;const h=(S.vans[t]||[]).find(x=>x.id===id);
+      if(h)try{await db.collection(`vanstock/${t}/parts`).doc(id).update(shared)}catch(_){err=true}}
+    // ticked vans get the part with their own quantity (added to it if they already carry this part no.)
+    for(const {t,q} of asg){const h=(S.vans[t]||[]).find(x=>x.id===id||(x.partNo||"").toLowerCase()===partNo.toLowerCase());
+      try{if(h)await db.collection(`vanstock/${t}/parts`).doc(h.id).update({...shared,qty:(+h.qty||0)+q});else await db.collection(`vanstock/${t}/parts`).doc(id).set({...shared,qty:q,min:data.min})}catch(_){err=true}}
+  }
+  S.partForm=null;S.partTab="part";toast(err?"Saved, but some vans didn't update. Try again":asg.length?`Part saved on ${asg.length+1} vans`:"Part saved");render();
+}
+function setPartTab(tab){S.partTab=tab;document.querySelectorAll("[data-ppane]").forEach(e=>e.hidden=e.dataset.ppane!==tab);document.querySelectorAll("[data-ptab]").forEach(e=>e.setAttribute("aria-pressed",e.dataset.ptab===tab))}
+function markupInput(id){ // cost + mark-up -> selling price, or selling price -> mark-up
+  const g=x=>parseFloat($("#"+x)?.value),cost=g("p_cost"),mk=g("p_mk"),pr=g("p_price");if(!(cost>0))return;
+  if(id==="p_price"){if(pr>=0&&!isNaN(pr))$("#p_mk").value=String(Math.round((pr/cost-1)*1000)/10)}
+  else if(!isNaN(mk))$("#p_price").value=(Math.round(cost*(1+mk/100)*100)/100).toFixed(2);
 }
 async function deletePart(){
   try{await db.collection(`vanstock/${S.vanTech}/parts`).doc(S.partForm.id).delete();S.partForm=null;toast("Part removed");render()}catch(_){toast("Couldn't remove the part")}
@@ -827,10 +865,15 @@ function priceFor(desc){ // a part already on a van with a price
   for(const list of Object.values(S.vans))for(const p of list||[]){const k=[p.partNo,p.desc].filter(Boolean).join(" ").toLowerCase();if(+p.price&&(k===d||(p.desc&&d.includes(p.desc.toLowerCase()))))return +p.price}
   return 0;
 }
+/* labour rate for a job card: its department's own rate, or the general rate if that department has none.
+   A job card with more than one department uses the first one that has a rate. */
+function labourFor(c,cfg){const r=cfg.labourRates||{};
+  for(const k of listOf(c.dept)){if(+r[k]>0)return {rate:+r[k],dept:labelsOf(k,[...DEPTS,...deptOptions()])[0]}}
+  return {rate:+cfg.labourRate||0,dept:""}}
 function draftBill(c,kind){
   const cfg=invCfg(),h=hours(c.timeIn,c.timeOut)||0,lines=[];
   if(+cfg.callout>0)lines.push({desc:"Call-out fee",qty:1,price:+cfg.callout});
-  if(h>0)lines.push({desc:kind==="quo"?"Labour (hours)":`Labour on ${fmtDate(c.date)}, ${c.timeIn} to ${c.timeOut} (hours)`,qty:h,price:+cfg.labourRate||0});
+  if(h>0){const L=labourFor(c,cfg),dl=L.dept?`, ${L.dept}`:"";lines.push({desc:kind==="quo"?`Labour${dl} (hours)`:`Labour${dl} on ${fmtDate(c.date)}, ${c.timeIn} to ${c.timeOut} (hours)`,qty:h,price:L.rate})}
   if(+c.km>0)lines.push({desc:"Travel (km)",qty:+c.km,price:+cfg.kmRate||0});
   for(const u of c.partsUsed||[])lines.push({desc:[u.partNo,u.desc].filter(Boolean).join(" "),qty:+u.qty||0,price:+u.price||0});
   for(const t of String(c.parts||"").split("\n").map(x=>x.trim()).filter(Boolean))lines.push(partLine(t));
@@ -966,7 +1009,10 @@ function invSettings(){const c={...invCfg(),...(S.setDraft?.inv||{})};const n=(i
       <label class="check"><input type="checkbox" id="v_enabled" ${c.enabled?"checked":""}><span>Make invoices from completed job cards</span></label>
       <p class="hint">Leave these off if the company quotes and invoices from its own accounting software.</p>
       <label>Currency<select id="v_currency">${curOptions(c.currency)}</select></label>
-      <div class="grid2">${n("v_labourRate","Labour rate per hour",c.labourRate)}${n("v_kmRate","Travel rate per km",c.kmRate)}</div>
+      <div class="grid2">${n("v_labourRate","Labour rate per hour (general)",c.labourRate)}${n("v_kmRate","Travel rate per km",c.kmRate)}</div>
+      ${coDepts().length?`<div class="stack" style="gap:6px"><span class="lbl">Labour rate per hour, by department</span>
+      <div class="grid2">${deptOptions().map(([k,l])=>`<label>${esc(l)}<input type="number" inputmode="decimal" step="any" min="0" data-lrate="${esc(k)}" value="${esc((c.labourRates||{})[k]||"")}" placeholder="${esc(c.labourRate?String(c.labourRate):"0.00")}"></label>`).join("")}</div>
+      <p class="hint">Quotes and invoices use the rate of the department on the job card. Leave one empty to use the general rate.</p></div>`:""}
       <div class="grid2">${n("v_callout","Call-out fee",c.callout)}<label>Quotes valid for (days)<input id="v_validDays" type="number" inputmode="numeric" min="1" value="${esc(c.validDays||30)}"></label></div>
       <div class="grid2"><label>Quote no. starts with<input id="v_qprefix" value="${esc(c.qprefix)}"></label><label>Invoice no. starts with<input id="v_prefix" value="${esc(c.prefix)}"></label></div>
       <label class="check"><input type="checkbox" id="v_vat" ${c.vat?"checked":""}><span>Registered for tax (VAT, IVA)</span></label>
@@ -978,7 +1024,8 @@ function invSettings(){const c={...invCfg(),...(S.setDraft?.inv||{})};const n=(i
       <p class="hint">All rates and prices exclude tax. Changing the currency doesn't change quotes or invoices already made.</p>
     </fieldset></div>`}
 function readInvSettings(){const g=id=>$("#"+id);if(!g("v_enabled"))return null;const num=id=>Math.max(0,parseFloat(g(id).value)||0);
-  return {enabled:g("v_enabled").checked,quotes:g("v_quotes").checked,currency:g("v_currency").value,labourRate:num("v_labourRate"),kmRate:num("v_kmRate"),callout:num("v_callout"),validDays:Math.max(1,parseInt(g("v_validDays").value)||30),
+  const labourRates={};document.querySelectorAll("[data-lrate]").forEach(x=>{const v=parseFloat(x.value);if(v>0)labourRates[x.dataset.lrate]=v});
+  return {enabled:g("v_enabled").checked,quotes:g("v_quotes").checked,currency:g("v_currency").value,labourRate:num("v_labourRate"),labourRates,kmRate:num("v_kmRate"),callout:num("v_callout"),validDays:Math.max(1,parseInt(g("v_validDays").value)||30),
     prefix:g("v_prefix").value.trim()||"INV-",qprefix:g("v_qprefix").value.trim()||"QUO-",vat:g("v_vat").checked,taxName:g("v_taxName").value.trim()||"VAT",vatRate:num("v_vatRate"),vatNo:g("v_vatNo").value.trim(),bank:g("v_bank").value.trim(),terms:g("v_terms").value.trim(),qterms:g("v_qterms").value.trim()}}
 
 /* ---------- companies (developer only, phone-to-phone mode) ----------
@@ -1260,6 +1307,14 @@ async function saveFile(name,blob,btn){
   if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],title:name});return}catch(err){if(err?.name==="AbortError")return}}
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast("PDF saved to downloads");
 }
+async function printFile(name,blob){
+  // On the phone this opens Android's print screen (any printer on the Wi-Fi, or Save as PDF)
+  if(window.Native?.isNative()){
+    if(!window.Native.canPrint?.()){toast("Printing needs the newest app. Install the update, then try again");return}
+    try{await window.Native.printPdf(name,blob)}catch(err){toast("Couldn't open printing. Try again")}return}
+  const url=URL.createObjectURL(blob),fr=document.createElement("iframe");fr.style.cssText="position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0";fr.src=url;
+  fr.onload=()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(_){window.open(url,"_blank")}setTimeout(()=>{fr.remove();URL.revokeObjectURL(url)},60000)};document.body.appendChild(fr);
+}
 /* Job card PDF laid out like the printed Macadams job card book */
 const JOBTYPES=[["breakdown","Breakdown"],["service","Service"],["delivery","Delivery"],["collection","Collection"]];
 const DEPTS=[["bakery","Bakery"],["deli","Deli"],["butchery","Butchery"],["maintenance","Maintenance"]];
@@ -1277,9 +1332,9 @@ function drawLogos(doc,L,x,y,h){ // Macadams logo, then the company's own logo, 
   for(const im of [L.mac,L.co].filter(Boolean)){const w=Math.min(h*im.w/im.h,46),hh=w*im.h/im.w;doc.addImage(im.data,"JPEG",cx,y+(h-hh)/2,w,hh);cx+=w+5}
   return cx;
 }
-async function pdfJob(c,btn){
+async function pdfJob(c,btn,mode){
   if(!window.jspdf){toast("PDF tool didn't load. Close the app and open it again");return}
-  btn.disabled=true;btn.textContent="Building PDF…";
+  btn.disabled=true;btn.textContent=mode==="print"?"Getting it ready…":"Building PDF…";
   try{
     const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:"mm",format:"a4"});const L=await logoData();
     const CAP={fontSize:7.5,textColor:GREY,fontStyle:"normal"},VAL={fontSize:9.5,textColor:INK,fontStyle:"bold"};
@@ -1347,9 +1402,9 @@ async function pdfJob(c,btn){
         if(p.caption){doc.setFont("helvetica","normal");doc.setFontSize(8.5);doc.setTextColor(...GREY);doc.text(doc.splitTextToSize(p.caption,W)[0],x,y+hh+4)}
         rowH=Math.max(rowH,hh+7);col++;if(col===2){col=0;y+=rowH;rowH=0}}}
     pdfFooter(doc,[],"Job card "+c.jobNo);
-    await saveFile(`${c.jobNo}.pdf`,doc.output("blob"),btn);
+    if(mode==="print")await printFile(`${c.jobNo}.pdf`,doc.output("blob"));else await saveFile(`${c.jobNo}.pdf`,doc.output("blob"),btn);
   }catch(err){console.error(err);toast("Couldn't build the PDF. Try again")}
-  btn.disabled=false;btn.textContent="PDF report";
+  btn.disabled=false;btn.innerHTML=mode==="print"?`${ic("print")}Print`:`${ic("share")}Send PDF`;
 }
 async function pdfSummary(btn){
   if(!window.jspdf){toast("PDF tool didn't load. Close the app and open it again");return}
@@ -1567,7 +1622,7 @@ const sendTime=path=>Math.max(Math.floor(Date.now()/1000),((RM[path]||[])[1]||0)
 /* ---------- black box: who did what, for the developer only ----------
    Each entry goes into the company's own space under a separate tag, so the company's phones never download them.
    Entries wait on the phone and go up when it's online. */
-const LOG_T="mjc-log",BB_LABEL={new:"Created job card",edit:"Edited job card",status:"Changed status",del:"Deleted job card",pdf:"Exported job card PDF",share:"Shared job card text",
+const LOG_T="mjc-log",BB_LABEL={new:"Created job card",edit:"Edited job card",status:"Changed status",del:"Deleted job card",pdf:"Exported job card PDF",print:"Printed job card",share:"Shared job card text",
   in:"Signed in",out:"Signed out",fail:"Failed sign-in",setup:"Set up the company",adduser:"Added a login",pw:"Changed a password",off:"Switched a login off",on:"Switched a login on"};
 const BB_GROUP=a=>["new","edit","status","del","pdf","share"].includes(a)?"cards":"logins";
 const phoneModel=()=>{const ua=navigator.userAgent||"",m=ua.match(/Android [\d.]+; (?:[a-z]{2}[-_][a-z]{2}; )?([^;)]+)/i);return m?m[1].replace(/ Build\/.*/,"").trim():/iPhone|iPad/.test(ua)?"iPhone":"Browser"};

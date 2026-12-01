@@ -4,7 +4,8 @@ import { finalizeEvent, verifyEvent, generateSecretKey, getPublicKey } from "nos
 import * as nip44 from "nostr-tools/nip44";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
+const Printer = registerPlugin("Printer"); // native/PrintPlugin.java, in APKs from 1.0.20
 
 // Phone-to-phone sync: encrypted records through Nostr relays (same library the Proformance app uses).
 window.NT = { SimplePool, finalizeEvent, verifyEvent, generateSecretKey, getPublicKey, nip44, bytesToHex, hexToBytes, sha256 };
@@ -24,6 +25,11 @@ window.Native = {
   async sharePdf(name, blob) {
     const file = await Filesystem.writeFile({ path: name, data: await toBase64(blob), directory: Directory.Cache });
     await Share.share({ title: name, files: [file.uri], dialogTitle: "Send report" });
+  },
+  canPrint: () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("Printer"),
+  async printPdf(name, blob) {
+    const file = await Filesystem.writeFile({ path: name, data: await toBase64(blob), directory: Directory.Cache });
+    await Printer.printPdf({ path: file.uri, name });
   },
   async shareText(text) {
     await Share.share({ text, dialogTitle: "Send job card" });

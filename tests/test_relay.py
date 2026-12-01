@@ -82,6 +82,11 @@ async def main():
     async with sipho.expect_download() as dl: await sipho.click("#pdfOne")
     d=await dl.value
     if SHOTS: await d.save_as(os.path.join(SHOTS,"job.pdf"))
+    ok("technician gets Send PDF and Print on the job card",await sipho.locator("#printOne").is_visible() and "Send PDF" in await sipho.inner_text("#pdfOne"))
+    # the test browser can't really print, so catch the print call on the hidden frame
+    await sipho.evaluate("""()=>{const ce=document.createElement.bind(document);document.createElement=(t,...a)=>{const e=ce(t,...a);if(String(t).toLowerCase()==='iframe'){Object.defineProperty(e,'contentWindow',{get(){return {focus(){},print(){window.__printed=(window.__printed||0)+1}}}})}return e}}""")
+    await sipho.click("#printOne"); await sipho.wait_for_function("window.__printed===1",timeout=20000); ok("Print builds the job card and opens printing",await sipho.locator("iframe[src^='blob:']").count()==1)
+    await sipho.wait_for_function("document.querySelector('#printOne').textContent.includes('Print')",timeout=20000)
     await sipho.click("[data-go=list]")
     await sipho.click("#tabVan"); await sipho.wait_for_timeout(300); ok("picked parts came off the van stock (5 - 2 = 3)",await sipho.inner_text(".part:has-text('Element') .qty output")=="3"); await sipho.click("#tabList")
     await sipho.click(".card:has-text('Bakery A')"); await sipho.click("#editOne"); await sipho.click("#pickOpen"); await sipho.click("#picker .part:has-text('Element') button[data-d='-1']"); await sipho.click("#pickDone"); await sipho.click("#saveTop"); await sipho.wait_for_selector("#pdfOne"); await sipho.click("[data-go=list]")
@@ -90,11 +95,13 @@ async def main():
     await admin.wait_for_selector(".thumbs-mini img[src]",timeout=30000); ok("the photo came across too",True); await shot(admin,"r2_admin.png")
     await admin.click("#tabCust"); await admin.wait_for_selector(".card.cust:has-text('Bakery A')"); ok("customer and machine profile reached the admin",True)
     # invoicing
-    await admin.click("#settingsBtn"); await admin.fill("#v_labourRate","650"); await admin.fill("#v_kmRate","8.5"); await admin.fill("#v_callout","350"); await admin.fill("#v_vatNo","4123456789"); await admin.fill("#v_bank","FNB, Zululand Service Providers\nAccount 62 000 000 000, branch 250655"); await shot(admin,"i0_settings.png"); await admin.click("#setForm button[type=submit]")
+    await admin.click("#settingsBtn"); await admin.fill("#v_labourRate","650"); await admin.fill("[data-lrate='bakery']","700");
+    ok("a labour rate for each of the company's departments",await admin.locator("[data-lrate]").count()==4); await admin.fill("#v_kmRate","8.5"); await admin.fill("#v_callout","350"); await admin.fill("#v_vatNo","4123456789"); await admin.fill("#v_bank","FNB, Zululand Service Providers\nAccount 62 000 000 000, branch 250655"); await shot(admin,"i0_settings.png"); await admin.click("#setForm button[type=submit]")
     await admin.click("#tabInv"); ok("tab is called Billing when quotes and invoices are both on",await admin.inner_text("#tabInvLbl")=="Billing")
     await admin.click("[data-billtab=inv]"); await admin.wait_for_selector("[data-newinv]"); ok("completed job cards show as ready to invoice",await admin.locator("[data-newinv]").count()==2)
     await admin.click(".mach:has-text('Bakery A') [data-newinv]"); await admin.wait_for_selector("#invLines .line"); await admin.wait_for_timeout(300); await shot(admin,"i1_form.png")
-    tot=await admin.inner_text("#invTot .grand b"); ok("invoice drafted from the job card: call-out 350 + 2.5 h x 650 + 40 km x 8.50 + 1 x 450 = 2 765.00, plus 15% VAT = 3 179.75",tot=="R 3 179.75",tot)
+    tot=await admin.inner_text("#invTot .grand b"); ok("invoice drafted from the job card at the Bakery labour rate: call-out 350 + 2.5 h x 700 + 40 km x 8.50 + 1 x 450 = 2 890.00, plus 15% VAT = 3 323.50",tot=="R 3 323.50",tot)
+    descs=await admin.eval_on_selector_all("#invLines input[data-il$=':desc']","e=>e.map(x=>x.value)"); ok("labour line names the department",any(x.startswith("Labour, Bakery") for x in descs),str(descs))
     await admin.click("#invSave"); await admin.wait_for_selector("#invPdf"); await shot(admin,"i2_invoice.png"); ok("invoice saved with the first number",await admin.locator("text=INV-0001").count()>0)
     async with admin.expect_download() as dl: await admin.click("#invPdf")
     d=await dl.value
@@ -146,6 +153,24 @@ async def main():
     await admin.click(".card:has-text('Bakery B')"); await admin.click("#editOne"); await admin.fill("#f_notes","Checked by admin"); await admin.click("#saveTop"); await admin.wait_for_selector("#pdfOne"); await synced(admin)
     await sipho.click(".card:has-text('Bakery B')"); await sipho.wait_for_selector("text=Checked by admin",timeout=30000); ok("admin's edit reached the technician's phone",True); await sipho.click("[data-go=list]")
     await admin.click("[data-go=list]"); await admin.click("#tabVan"); await admin.wait_for_selector("#vanTechSel"); ok("admin can open each technician's van",len(await admin.eval_on_selector_all("#vanTechSel option","o=>o.map(x=>x.textContent)"))==3)
+    # admin adds a part, puts it on Sipho's van, and sets the mark-up
+    await admin.click("#addPart"); await admin.fill("#p_partNo","SV-9"); await admin.fill("#p_desc","Steam valve"); await admin.fill("#p_qty","0")
+    ok("admin's part form lists the technicians' vans",await admin.locator("[data-asg]").count()==2)
+    await admin.fill(".part:has-text('Sipho') [data-asgq]","3"); ok("typing a quantity ticks that van",await admin.is_checked(".part:has-text('Sipho') [data-asg]"))
+    await admin.click("[data-ptab=markup]"); ok("mark-up tab",await admin.locator("#p_cost").is_visible() and not await admin.locator("#p_partNo").is_visible())
+    await admin.fill("#p_cost","200"); await admin.fill("#p_mk","30"); ok("cost 200 + 30% mark-up = 260.00",await admin.input_value("#p_price")=="260.00",await admin.input_value("#p_price"))
+    await admin.fill("#p_price","300"); ok("selling price 300 on cost 200 = 50% mark-up",await admin.input_value("#p_mk")=="50")
+    await admin.fill("#p_mk","30"); await shot(admin,"v1_markup.png"); await admin.click("#partForm button[type=submit]"); await admin.wait_for_selector("text=Part saved on 2 vans",timeout=10000); await synced(admin)
+    ok("admin sees the price and mark-up on the van list",await admin.locator(".part:has-text('Steam valve'):has-text('30% mark-up')").count()==1)
+    await sipho.click("#tabVan"); await sipho.wait_for_selector(".part:has-text('Steam valve')",timeout=30000)
+    ok("the part reached Sipho's van with his quantity (3)",await sipho.inner_text(".part:has-text('Steam valve') .qty output")=="3")
+    ok("Sipho sees the selling price but not the mark-up",await sipho.locator(".part:has-text('Steam valve'):has-text('260.00')").count()==1 and await sipho.locator("text=mark-up").count()==0)
+    await sipho.click(".part:has-text('Steam valve') .pd"); ok("technician's part form has no mark-up tab or cost",await sipho.locator("[data-ptab]").count()==0 and await sipho.locator("#p_cost").count()==0)
+    await sipho.click("#cancelPart")
+    await admin.click(".part:has-text('Steam valve') .pd"); await admin.wait_for_selector("text=Already on this van (3)"); ok("editing shows which vans already carry it",True)
+    await admin.click("[data-ptab=markup]"); await admin.fill("#p_mk","40"); await admin.click("#partForm button[type=submit]"); await admin.wait_for_selector("text=Part saved",timeout=10000); await synced(admin)
+    await sipho.wait_for_selector(".part:has-text('Steam valve'):has-text('280.00')",timeout=30000); ok("a new price reaches every van with the part (280.00), quantity kept",await sipho.inner_text(".part:has-text('Steam valve') .qty output")=="3")
+    await sipho.click("#tabList")
     # new password and switch off
     await admin.click("#tabTeam"); await admin.click(".member:has-text('Sipho') [data-resetpw]"); await admin.fill("#t_pass","brand-new-99"); await admin.click("#teamSave"); await admin.wait_for_selector("text=New password set",timeout=20000)
     await sipho.wait_for_selector("#l_user",timeout=30000); ok("new password: Sipho's phone asks him to sign in again",True)
