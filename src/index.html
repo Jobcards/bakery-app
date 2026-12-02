@@ -7,6 +7,7 @@
 <script src="lib/jspdf.plugin.autotable.min.js"></script>
 <script src="build.js"></script>
 <script src="vendor.js"></script>
+<script src="i18n.js"></script>
 <style>html,body{margin:0;padding:0}img{max-width:100%}[hidden]{display:none!important}
 :root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}</style>
 </head><body>
@@ -282,6 +283,35 @@ th{color:var(--muted);font-weight:600;font-size:.84rem;background:#F7F9FC}
 <div class="toast" id="toast" hidden></div>
 
 <script>
+/* ---------- languages ----------
+   App screens: each phone picks its own language (Settings, or the sign-in screen). Words come from i18n.js;
+   anything not in the list stays English. User text (customers, job card writing) is never touched by this. */
+const LANG_NAMES={en:"English",pt:"Português"};
+let LANG=(()=>{try{const l=localStorage.getItem("lang");return LANG_NAMES[l]?l:"en"}catch(_){return "en"}})();
+function trUI(t){
+  if(LANG==="en"||t==null)return t;const L=(window.I18N||{})[LANG];if(!L)return t;
+  const k=String(t).replace(/\s+/g," ").trim();if(!k)return t;
+  let v=L.dict[k];
+  if(v==null)for(const [re,f] of L.pats||[]){const m=k.match(re);if(m){const r=f(...m);if(r!==k){v=r;break}}}
+  if(v==null)return t;const lead=String(t).match(/^\s*/)[0],trail=String(t).match(/\s*$/)[0];return lead+v+trail;
+}
+window.trUI=trUI;
+const NOTR="textarea,input,[data-notr],[contenteditable]";
+function trDom(root){
+  if(LANG==="en"||!root)return;
+  if(root.nodeType===3){const p=root.parentElement;if(p&&!p.closest(NOTR+",script,style")){const v=trUI(root.nodeValue);if(v!==root.nodeValue)root.nodeValue=v}return}
+  if(root.nodeType!==1)return;
+  const els=[root,...root.querySelectorAll("[placeholder],[aria-label],[title]")];
+  for(const el of els){if(el.closest&&el.closest("[data-notr]"))continue;for(const a of ["placeholder","aria-label","title"]){const v=el.getAttribute&&el.getAttribute(a);if(v){const t=trUI("@@"+v);if(t!=="@@"+v)el.setAttribute(a,t.replace(/^@@/,""))}}}
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;const list=[];while((n=w.nextNode()))list.push(n);
+  for(const x of list){const p=x.parentElement;if(!p||p.closest(NOTR+",script,style"))continue;const v=trUI(x.nodeValue);if(v!==x.nodeValue)x.nodeValue=v}
+}
+new MutationObserver(ms=>{if(LANG==="en")return;for(const m of ms){if(m.type==="characterData")trDom(m.target);else for(const x of m.addedNodes)trDom(x)}})
+  .observe(document.body,{subtree:true,childList:true,characterData:true});
+function setLang(l){if(!LANG_NAMES[l])return;LANG=l;try{localStorage.setItem("lang",l)}catch(_){}document.documentElement.lang=l;location.reload()}
+document.documentElement.lang=LANG;trDom(document.body);
+const langSelect=(id,cur)=>`<select id="${id}" data-notr aria-label="App language">${Object.entries(LANG_NAMES).map(([k,v])=>`<option value="${k}" ${k===cur?"selected":""}>${v}</option>`).join("")}</select>`;
+
 const MACADAMS={name:"",footer:""}; // each company's own name and details are set when the developer adds it
 const signedOut=()=>["login","wait"].includes(S.view);
 /* Two versions of the app: Macadams (Macadams icon) and Job Cards (for other companies). The Macadams add-on tick on a company decides which one its people install. */
@@ -364,10 +394,14 @@ function listView(){
   return `<div class="stack">${banner}<div class="row"><input class="search" id="q" type="search" placeholder="Search job no, customer, serial…" value="${esc(S.q)}" aria-label="Search job cards"></div><div class="chips">${chips}</div>${body}</div>`;
 }
 function detailView(){
-  const c=S.cards.find(x=>x.id===S.detailId);
-  if(!c)return `<div class="empty"><p>This job card was removed.</p><button class="btn" data-go="list" type="button">Back to job cards</button></div>`;
+  const c0=S.cards.find(x=>x.id===S.detailId);
+  if(!c0)return `<div class="empty"><p>This job card was removed.</p><button class="btn" data-go="list" type="button">Back to job cards</button></div>`;
+  const orig=!!S.showOrig?.[c0.id],tc=cardIn(c0,LANG),c=orig?c0:tc,from=cardLang(c0);
+  const nm=esc(LANG_NAMES[from]),tm=trModelFor(from,LANG);
+  const trNote=from===LANG||!needsTr(c0)?"":tc._trFrom?`<p class="hint trnote"><span>${orig?`Written in ${nm}`:`Translated from ${nm}`}</span> · <button class="linkbtn" type="button" data-showorig="${esc(c0.id)}">${orig?"Show translation":"Show original"}</button></p>`
+    :`<p class="hint trnote"><span>Written in ${nm}</span>${tm?(TRE.ready(tm)?` · <span>Translating…</span>`:` · <button class="linkbtn" type="button" data-trdl="${from}|${LANG}">Translate (about ${tm.mb} MB download, once)</button>`):""}</p>`;
   const h=hours(c.timeIn,c.timeOut);
-  const blk=(t,v)=>v?`<div class="block"><h3>${t}</h3><p>${esc(v)}</p></div>`:"";
+  const blk=(t,v)=>v?`<div class="block"><h3>${t}</h3><p data-notr>${esc(v)}</p></div>`:"";
   const del=S.confirmDel?`<div class="confirm"><b>Delete job card ${esc(c.jobNo)}?</b><span class="hint">This removes it for good, for the admin too.</span><div class="row"><button class="btn danger" id="delYes" type="button">Delete</button><button class="btn" id="delNo" type="button">Keep it</button></div></div>`:"";
   return `<div class="stack detail">
     <div class="jobhead">
@@ -389,7 +423,7 @@ function detailView(){
       ${c.serial?`<dt>Serial no.</dt><dd class="mono">${esc(c.serial)}</dd>`:""}
       ${c.custRef?`<dt>Order / ref no.</dt><dd class="mono">${esc(c.custRef)}</dd>`:""}
     </dl></div>
-    <div class="section stack">${blk("Fault reported",c.fault)}${blk("Work done",c.work)}${c.partsUsed?.length?`<div class="block"><h3>Parts from van</h3><p>${c.partsUsed.map(u=>`${u.qty} × ${esc(u.partNo)} ${esc(u.desc)}`).join("\n")}</p></div>`:""}${blk("Other parts",c.parts)}${blk("Parts needed",c.partsNeeded)}${blk("Follow-up / notes",c.notes)}${!(c.fault||c.work||c.parts||c.notes||c.partsUsed?.length)?`<p class="hint">No details written yet.</p>`:""}</div>
+    <div class="section stack">${trNote}${blk("Fault reported",c.fault)}${blk("Work done",c.work)}${c.partsUsed?.length?`<div class="block"><h3>Parts from van</h3><p>${c.partsUsed.map(u=>`${u.qty} × ${esc(u.partNo)} ${esc(u.desc)}`).join("\n")}</p></div>`:""}${blk("Other parts",c.parts)}${blk("Parts needed",c.partsNeeded)}${blk("Follow-up / notes",c.notes)}${!(c.fault||c.work||c.parts||c.notes||c.partsUsed?.length)?`<p class="hint">No details written yet.</p>`:""}</div>
     ${c.photos?.length?`<div class="section"><div class="block"><h3>Photos</h3></div><div class="gallery">${c.photos.map(p=>`<figure><img ${imgSrc(p.id)} alt="${esc(p.caption||"Job photo")}">${p.caption?`<figcaption>${esc(p.caption)}</figcaption>`:""}</figure>`).join("")}</div></div>`:""}
     ${c.signId||c.signName?`<div class="section stack"><div class="block"><h3>Customer sign-off</h3></div>${c.signId?`<div class="signbox"><img ${imgSrc(c.signId)} alt="Customer signature"></div>`:""}<p class="hint">${esc(c.signName||"")}${c.signedAt?`${c.signName?", ":""}signed ${new Date(c.signedAt).toLocaleDateString("en-GB")}`:""}</p></div>`:""}
     ${canWrite?(del||`<div><button class="btn danger" id="delAsk" type="button">Delete job card</button></div>`):""}
@@ -461,10 +495,10 @@ function reportsView(){
   </div>`;
 }
 function settingsView(){
-  if(!isAdmin)return `<div class="stack"><div class="formbar"><button class="btn icon-btn" data-go="${isDev?"dev":"list"}" type="button">${ic("back")}Back</button><b>Settings</b><span></span></div>${accountSection()}</div>`;
+  if(!isAdmin)return `<div class="stack"><div class="formbar"><button class="btn icon-btn" data-go="${isDev?"dev":"list"}" type="button">${ic("back")}Back</button><b>Settings</b><span></span></div>${accountSection()}${trSection()}</div>`;
   return `<form id="setForm" class="stack" novalidate>
     <div class="formbar"><button class="btn icon-btn" data-go="list" type="button">${ic("back")}Back</button><b>Settings</b><span></span></div>
-    ${accountSection()}
+    ${accountSection()}${trSection()}
     <div class="section"><fieldset><legend>Company on reports</legend>
       <div class="stack" style="gap:8px"><span class="hint"><b>Your company logo</b> (shown next to the Macadams logo)</span><div class="logo-box" id="logoBox">${logoDraftId()?`<img ${imgSrc(logoDraftId())} alt="Company logo">`:`<span class="hint">No company logo yet. Only the Macadams logo shows.</span>`}</div><div class="row"><label class="btn filebtn">${logoDraftId()?"Replace logo":"Add logo"}<input id="logoIn" type="file" accept="image/*" hidden></label>${logoDraftId()?`<button class="btn" id="logoRm" type="button">Remove logo</button>`:""}</div></div>
       <div class="stack" style="gap:8px"><span class="hint"><b>Brand logos</b> (printed along the bottom of the first PDF page)</span>
@@ -473,6 +507,8 @@ function settingsView(){
       <label>Company name<input id="s_name" value="${esc(S.setDraft?.name??S.company.name)}"></label>
       <label>Company details<textarea id="s_footer" rows="5" placeholder="One per line: address, phone, email, reg and VAT numbers">${esc(S.setDraft?.footer??S.company.footer)}</textarea></label>
       <p class="hint">Printed next to the logo at the top of every job card and summary, one line each (up to 5). Changes apply for the whole team.</p>
+      <label>Company language<select id="s_lang" data-notr>${Object.entries(LANG_NAMES).map(([k,v])=>`<option value="${k}" ${k===(S.setDraft?.lang??coLang())?"selected":""}>${v}</option>`).join("")}</select></label>
+      <p class="hint">Job cards written in another language are translated into this one for the office, PDFs, quotes and invoices. Each technician picks their own language under App language.</p>
     </fieldset></div>
     ${invSettings()}
     <button class="btn primary" type="submit" ${canWrite?"":"disabled"}>Save settings</button>
@@ -541,6 +577,8 @@ document.addEventListener("click",e=>{
   if(t.id==="toggleSrv"){S.useServer=!(S.useServer??!!SY.url);S.needSetup=false;render();return}
   if(t.id==="goSetup"){S.loginMode="setup";render();return}
   if(t.id==="copyDevCode"){copyText(CLUB?.pk||"");return}
+  if(t.dataset.trdl){const [f,to]=t.dataset.trdl.split("|");trDownload(f,to);return}
+  if(t.dataset.showorig){S.showOrig=S.showOrig||{};S.showOrig[t.dataset.showorig]=!S.showOrig[t.dataset.showorig];render();return}
   if(t.id==="goDevReset"){S.loginMode="devreset";render();return}
   if(t.id==="cancelSetup"){S.loginMode=null;render();return}
   if(t.id==="signOut"){trySignOut();return}
@@ -598,6 +636,7 @@ document.addEventListener("change",e=>{
   if(id==="c_logo"&&e.target.files[0]){pickCoLogo(e.target.files[0]);e.target.value="";return}
   if(id==="f_customer"||id==="f_site"){custAssist(true);return}
   if(id==="brandIn"&&e.target.files.length){uploadBrands([...e.target.files]);e.target.value="";return}
+  if(id==="langSel"||id==="langSelLogin"){setLang(e.target.value);return}
   if(id==="vanTechSel"){S.vanTech=e.target.value;S.partForm=null;subVan(S.vanTech);render();return}
   if(id==="logoIn"&&e.target.files[0]){uploadLogo(e.target.files[0]);e.target.value="";return}
   if(id==="r_from"||id==="r_to"||id==="r_tech"){S.rep[id.slice(2)]=e.target.value;render()}
@@ -609,6 +648,9 @@ const FIELD_NAMES={jobType:"job type",dept:"department",partsNeeded:"parts neede
 const FIELDS=["jobType","dept","partsNeeded","km","signName","serviceCo","jobNo","date","timeIn","timeOut","status","customer","site","contact","custRef","equipment","model","serial","fault","work","parts","notes"];
 function startForm(c,pre){
   S.form=c?{...c,photos:(c.photos||[]).map(p=>({...p})),partsUsed:(c.partsUsed||[]).map(u=>({...u})),_orig:(c.partsUsed||[]).map(u=>({...u}))}:{partsUsed:[],_orig:[],jobNo:newJobNo(),date:today(),timeIn:"",timeOut:"",status:"done",serviceCo:LS("serviceCo")||"",customer:"",site:"",contact:"",custRef:"",equipment:"",model:"",serial:"",fault:"",work:"",parts:"",notes:"",signName:"",jobType:"",dept:"",partsNeeded:"",photos:[],...(pre||{})};
+  // the form is in the writer's language: someone editing a card written in another language edits the translation, if there is one
+  if(c){const t=cardIn(c,LANG);if(t._trFrom){for(const f of TR_FIELDS)S.form[f]=t[f];S.form.photos=S.form.photos.map((p,i)=>({...p,caption:t.photos?.[i]?.caption??p.caption}));S.form._lang=LANG}else S.form._lang=cardLang(c)}
+  else S.form._lang=LANG;
   S.view="form";subVan(S.form.techId||meId);render();
 }
 function bindForm(){
@@ -643,7 +685,7 @@ async function saveCard(){
   const data={};for(const k of FIELDS)data[k]=f[k]||"";
   data.photos=f.photos.filter(p=>p.id).map(p=>({id:p.id,url:p.url||"",caption:p.caption||""}));
   data.partsUsed=(f.partsUsed||[]).map(u=>({partId:u.partId,partNo:u.partNo||"",desc:u.desc||"",qty:+u.qty||0,price:+u.price||0}));
-  data.updatedAt=Date.now();if(data.serviceCo)LS("serviceCo",data.serviceCo);
+  data.updatedAt=Date.now();data.lang=f._lang||LANG;if(data.serviceCo)LS("serviceCo",data.serviceCo);
   if(/^\d{6}$/.test(data.jobNo)&&Math.floor(+data.jobNo/10000)===myBlock())LS("lastNo:"+meId,String(Math.max(+LS("lastNo:"+meId)||0,+data.jobNo%10000)));
   let sign={id:f.signId||"",at:f.signedAt||0};if(f._signCleared)sign={id:"",at:0};
   if(f._signed){try{const blob=await new Promise(r=>$("#signPad").toBlob(r,"image/png"));const r=await assets.upload(blob);sign={id:r.id,at:Date.now()}}catch(_){toast("Couldn't save the signature. Try again");return}}
@@ -672,7 +714,7 @@ async function saveSettings(){
   const name=$("#s_name").value.trim(),footer=$("#s_footer").value.trim();
   const lg=S.logoDraft||{id:S.company.logoId,url:S.company.logoUrl};
   const iv=readInvSettings();
-  try{if(iv)await db.doc("settings/invoicing").set({...invCfg(),...iv});await db.doc("settings/company").set({name,footer,showMac:S.company.showMac!==false,logoId:lg.id||"",logoUrl:lg.url||"",brandLogos:brandDraft().map(b=>({id:b.id,url:b.url||""}))});S.logoDraft=null;S.brandDraft=null;S.setDraft=null;toast("Settings saved");S.view="list";render()}
+  try{if(iv)await db.doc("settings/invoicing").set({...invCfg(),...iv});const lang=$("#s_lang")?.value||coLang();await db.doc("settings/company").set({...(db.peek("settings/company")||{}),name,footer,lang,showMac:S.company.showMac!==false,logoId:lg.id||"",logoUrl:lg.url||"",brandLogos:brandDraft().map(b=>({id:b.id,url:b.url||""}))});S.logoDraft=null;S.brandDraft=null;S.setDraft=null;toast("Settings saved");S.view="list";render()}
   catch(_){toast("Couldn't save settings. You may need edit access")}
 }
 
@@ -683,7 +725,7 @@ function setLogo(){const im=$("#coLogo2"),b=$("#coBadge");if(!im)return;const id
   if(!id||isDev||signedOut()){b.hidden=true;return}
   const u=blobSrc(id);if(u){if(im.getAttribute("src")!==u)im.src=u;b.hidden=false}
   else{b.hidden=true;blobUrl(id).then(x=>{if(x&&S.company.logoId===id)setLogo()}).catch(()=>{})}}
-function keepSettingsInputs(){S.setDraft={name:$("#s_name")?.value,footer:$("#s_footer")?.value,inv:readInvSettings()||undefined}}
+function keepSettingsInputs(){S.setDraft={name:$("#s_name")?.value,footer:$("#s_footer")?.value,lang:$("#s_lang")?.value,inv:readInvSettings()||undefined}}
 async function uploadLogo(file){
   if(!assets){toast("Only people with edit access can upload the logo");return}
   keepSettingsInputs();toast("Uploading logo…");
@@ -873,6 +915,7 @@ function labourFor(c,cfg){const r=cfg.labourRates||{};
   for(const k of listOf(c.dept)){if(+r[k]>0)return {rate:+r[k],dept:labelsOf(k,[...DEPTS,...deptOptions()])[0]}}
   return {rate:+cfg.labourRate||0,dept:""}}
 function draftBill(c,kind){
+  c=cardIn(c,coLang());
   const cfg=invCfg(),h=hours(c.timeIn,c.timeOut)||0,lines=[];
   if(+cfg.callout>0)lines.push({desc:"Call-out fee",qty:1,price:+cfg.callout});
   if(h>0){const L=labourFor(c,cfg),dl=L.dept?`, ${L.dept}`:"";lines.push({desc:kind==="quo"?`Labour${dl} (hours)`:`Labour${dl} on ${fmtDate(c.date)}, ${c.timeIn} to ${c.timeOut} (hours)`,qty:h,price:L.rate})}
@@ -1253,6 +1296,7 @@ function signSection(f){return `<div class="section"><fieldset><legend>Customer 
 
 /* ---------- text + PDF ---------- */
 function jobText(c){
+  c=cardIn(c,coLang());
   const h=hours(c.timeIn,c.timeOut);const L=[];
   L.push(`*Job card ${c.jobNo}*`,`${fmtDate(c.date)} · ${techName(c.techId)}${c.serviceCo?` (${c.serviceCo})`:""}`,`*Customer:* ${c.customer||"–"}${c.site?` (${c.site})`:""}`);if(c.jobType)L.push(`*Job:* ${labelsOf(c.jobType,JOBTYPES).join(", ")}${c.dept?`, ${labelsOf(c.dept,DEPTS).join("/")}`:""}`);
   if(c.equipment||c.model)L.push(`*Machine:* ${[c.equipment,c.model].filter(Boolean).join(" · ")}${c.serial?` · S/N ${c.serial}`:""}`);
@@ -1335,6 +1379,7 @@ function drawLogos(doc,L,x,y,h){ // Macadams logo, then the company's own logo, 
   return cx;
 }
 async function pdfJob(c,btn,mode){
+  c=cardIn(c,coLang());
   if(!window.jspdf){toast("PDF tool didn't load. Close the app and open it again");return}
   btn.disabled=true;btn.textContent=mode==="print"?"Getting it ready…":"Building PDF…";
   try{
@@ -1833,6 +1878,7 @@ function loginView(){
       <label>Password<input id="l_pass" type="password" autocomplete="current-password"></label>
     </fieldset></div>
     <button class="btn primary" type="submit" id="loginBtn">Sign in</button>
+    <label class="lang-login">App language${langSelect("langSelLogin",LANG)}</label>
     ${direct&&devOnPhone()?`<button class="linkbtn" type="button" id="goDevReset">Forgot the developer password?</button>`:""}
     ${direct?"":S.needSetup?`<button class="btn" type="button" id="goSetup">Set up the admin account</button><p class="hint">No admin has been set up on this server yet.</p>`:""}
     ${alt}</form>`;
@@ -1965,6 +2011,7 @@ async function toggleTech(id){
 function accountSection(){
   const n=pendingCount();
   return `<div class="section"><fieldset><legend>Signed in</legend>
+      <label>App language${langSelect("langSel",LANG)}</label>
       <dl class="kv"><dt>Name</dt><dd>${esc(S.myName)}</dd><dt>Username</dt><dd>${esc(profile?.username||"")}</dd><dt>Role</dt><dd>${isDev?"Developer":isAdmin?"Company admin":"Technician"}</dd><dt>Syncs</dt><dd>${relayMode()?"Phone to phone, no server":"To "+esc(SY.url.replace(/^https?:\/\//,""))}</dd><dt>App version</dt><dd id="appVer">1.0.${esc(String(window.APP_BUILD||0))}</dd><dt>Waiting to sync</dt><dd>${n?n+" change"+(n===1?"":"s"):"Nothing"}</dd></dl>
       <p class="hint">${isDev?"You add companies and their admin logins. Each company only sees its own job cards.":isAdmin?"You see every technician's job cards in your company.":"Your job cards are saved on this phone and go to the admin when the phone is online."}</p>
       ${!isDev&&window.Native?.isNative()&&flavorFor(S.company)!==window.APP_FLAVOR?`<p class="hint warn">${esc(S.company.name||"Your company")} uses the ${flavorFor(S.company)==="general"?"Job Cards":"Macadams Job Cards"} app. Make sure everything has synced, install it from <a href="${APK_LINK[flavorFor(S.company)]}">this link</a>, sign in there, then remove this one.</p>`:""}
@@ -1972,6 +2019,84 @@ function accountSection(){
       ${isAdmin&&!isDev?`<div class="row"><button class="btn icon-btn" id="shareApp" type="button">${ic("share")}Share the app link with a tech</button></div>`:""}
       <div class="row"><button class="btn" id="updCheck" type="button">Check for updates</button><button class="btn" id="syncBtn" type="button">Sync now</button><button class="btn" id="signOut" type="button">Sign out</button></div>
     </fieldset></div>`;
+}
+
+/* ---------- translating what people write ----------
+   A job card keeps the text the way it was typed, with its language (lang). The phone that wrote it translates it into
+   the company's language in the background (tr), so the admin, PDFs, quotes and invoices read it in the company language.
+   A phone reading a job card in another language translates it for itself and keeps the result on the phone.
+   The translator runs on the phone itself (nothing is sent anywhere). It is downloaded once per language direction. */
+const TR_FIELDS=["fault","work","parts","partsNeeded","notes"];
+const TR_MODELS={toEn:{id:"Xenova/opus-mt-ROMANCE-en",mb:115,pre:""},fromEn:{id:"Xenova/opus-mt-en-ROMANCE",mb:115,pre:l=>`>>${l}<< `}};
+const TR_LIB="https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js";
+const coLang=()=>LANG_NAMES[S.company.lang]?S.company.lang:"en";
+const cardLang=c=>LANG_NAMES[c?.lang]?c.lang:coLang();
+const trHash=t=>{let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return (h>>>0).toString(36)};
+const srcHash=c=>trHash(JSON.stringify([cardLang(c),...TR_FIELDS.map(f=>c[f]||""),...(c.photos||[]).map(p=>p.caption||"")]));
+const trModelFor=(from,to)=>to==="en"?TR_MODELS.toEn:from==="en"?TR_MODELS.fromEn:null;
+const TRE={lib:null,pipes:{},busy:null,prog:{},
+  ready(m){return !!window.TR_FAKE||LS("trReady:"+m.id)==="1"},
+  async pipe(m){
+    if(this.pipes[m.id])return this.pipes[m.id];
+    if(!this.lib){this.lib=await import(TR_LIB);this.lib.env.allowLocalModels=false}
+    const p=await this.lib.pipeline("translation",m.id,{dtype:"q8",progress_callback:e=>{if(e&&e.status==="progress"&&e.total){this.prog[m.id]=this.prog[m.id]||{};this.prog[m.id][e.file]=[e.loaded,e.total];trProgress()}}});
+    LS("trReady:"+m.id,"1");return this.pipes[m.id]=p},
+  async run(texts,from,to){
+    if(window.TR_FAKE)return texts.map(t=>t&&t.trim()?window.TR_FAKE(t,from,to):t);
+    const m=trModelFor(from,to);if(!m)throw new Error("no model");const p=await this.pipe(m),pre=typeof m.pre==="function"?m.pre(to):m.pre,out=[];
+    for(const t of texts){if(!t||!t.trim()){out.push(t||"");continue}const res=[];
+      for(const line of String(t).split("\n")){if(!line.trim()){res.push(line);continue}
+        const parts=line.match(/[^.!?]+[.!?]*\s*/g)||[line],o=[];for(const s_ of parts){if(!s_.trim()){o.push(s_);continue}const r=await p(pre+s_.trim(),{max_new_tokens:400});o.push((r[0]?.translation_text||s_).trim())}
+        res.push(o.join(" "))}
+      out.push(res.join("\n"))}
+    return out}};
+function trProgress(){const el=$("#trProg");if(!el)return;let l=0,t=0;for(const m of Object.values(TRE.prog))for(const [a,b] of Object.values(m)){l+=a;t+=b}if(t)el.textContent=`Downloading the translator… ${Math.floor(l*100/t)}%`}
+async function trDownload(from,to){
+  const m=trModelFor(from,to);if(!m)return;S.trBusy=true;render();
+  try{await TRE.pipe(m);toast("Translator ready");trQueue()}catch(err){console.warn(err);toast("The translator didn't download. Check the internet and try again")}
+  S.trBusy=false;render();
+}
+/* the job card's text in language L, from the card's own translation or this phone's */
+const LTC=(()=>{try{return JSON.parse(localStorage.getItem("trCache")||"{}")}catch(_){return {}}})();
+function cardIn(c,L){
+  if(!c)return c;const from=cardLang(c);if(from===L)return c;
+  if(c.tr&&c.tr.to===L&&c.tr.h===srcHash(c)){const o={...c};for(const f of TR_FIELDS)if(c.tr.f?.[f]!=null)o[f]=c.tr.f[f];
+    if(c.tr.caps&&c.photos)o.photos=c.photos.map((p,i)=>({...p,caption:c.tr.caps[i]??p.caption}));o._trFrom=from;return o}
+  const k=L+"|"+srcHash(c),hit=LTC[k];
+  if(hit){const o={...c};for(const f of TR_FIELDS)if(hit.f?.[f]!=null)o[f]=hit.f[f];if(hit.caps&&c.photos)o.photos=c.photos.map((p,i)=>({...p,caption:hit.caps[i]??p.caption}));o._trFrom=from;return o}
+  return {...c,_trNeed:from};
+}
+const needsTr=c=>TR_FIELDS.some(f=>(c[f]||"").trim())||(c.photos||[]).some(p=>(p.caption||"").trim());
+async function trCard(c,to){
+  const from=cardLang(c),texts=[...TR_FIELDS.map(f=>c[f]||""),...(c.photos||[]).map(p=>p.caption||"")];
+  const r=await TRE.run(texts,from,to),f={};TR_FIELDS.forEach((k,i)=>f[k]=r[i]);
+  return {to,h:srcHash(c),f,caps:(c.photos||[]).map((p,i)=>r[TR_FIELDS.length+i])};
+}
+/* background: cards written on this phone in another language get the company-language version; cards this phone
+   reads in another language get a version for this phone. Only uses a translator that is already downloaded. */
+let trRunning=false;
+async function trQueue(){
+  if(trRunning||!db||isDev||!profile)return;trRunning=true;let changed=false;
+  try{const co=coLang();
+    for(const c of S.cards){
+      if(!needsTr(c))continue;const from=cardLang(c);
+      if(from!==co&&(c.techId===meId||isAdmin)&&!(c.tr&&c.tr.to===co&&c.tr.h===srcHash(c))){const m=trModelFor(from,co);
+        if(m&&TRE.ready(m)){try{const tr=await trCard(c,co);await db.doc("jobcards/"+c.id).update({tr});changed=true}catch(err){console.warn("translate",err)}}}
+      if(from!==LANG&&!(c.tr&&c.tr.to===LANG&&c.tr.h===srcHash(c))&&!LTC[LANG+"|"+srcHash(c)]){const m=trModelFor(from,LANG);
+        if(m&&TRE.ready(m)){try{const tr=await trCard(c,LANG);LTC[LANG+"|"+tr.h]={f:tr.f,caps:tr.caps};changed=true}catch(err){console.warn("translate",err)}}}
+    }
+    if(changed){const keys=Object.keys(LTC);if(keys.length>400)for(const k of keys.slice(0,keys.length-400))delete LTC[k];try{localStorage.setItem("trCache",JSON.stringify(LTC))}catch(_){}softRender()}
+  }finally{trRunning=false}
+}
+function trSection(){ // Settings: the translator on this phone
+  if(isDev)return "";const co=coLang(),need=[];
+  if(LANG!==co){const a=trModelFor(LANG,co),b=trModelFor(co,LANG);if(a)need.push([LANG,co,a]);if(b&&b!==a)need.push([co,LANG,b])}
+  if(!need.length)return "";
+  return `<div class="section"><fieldset><legend>Translator</legend>
+    <p class="hint">Write job cards in ${esc(LANG_NAMES[LANG])}. The ${esc(LANG_NAMES[co])} version for the office is made on this phone, without sending anything anywhere. The translator is downloaded once.</p>
+    ${need.map(([f,t,m])=>`<div class="row" style="align-items:center;justify-content:space-between"><span>${esc(LANG_NAMES[f])} → ${esc(LANG_NAMES[t])}</span>${TRE.ready(m)?`<span class="pill s-done">Translator ready</span>`:`<button class="btn" type="button" data-trdl="${f}|${t}" ${S.trBusy?"disabled":""}>Download the translator (about ${m.mb} MB, use Wi-Fi)</button>`}</div>`).join("")}
+    ${S.trBusy?`<p class="hint" id="trProg">Downloading the translator… 0%</p>`:""}
+  </fieldset></div>`;
 }
 
 /* ---------- link to developer ----------
@@ -2025,10 +2150,10 @@ function startData(){
     S.loaded=true;S.error=null;
     S.cards=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
     for(const c of S.cards)if(c.techId&&c.techName&&!S.names[c.techId])S.names[c.techId]=c.techName;
-    softRender();
+    softRender();clearTimeout(trQueue.t);trQueue.t=setTimeout(trQueue,800);
   }));
   unsubs.push(db.collection("customers").onSnapshot(snap=>{S.customers=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.name).sort((a,b)=>(a.name+a.site).localeCompare(b.name+b.site));softRender()}));
-  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac!==false,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};
+  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac!==false,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,lang:LANG_NAMES[d.lang]?d.lang:"en",logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};
     $("#coName").textContent=coTitle();setLogo();softRender()}));
 }
 /* ---------- app updates (see vendor.js) ---------- */
