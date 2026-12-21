@@ -727,7 +727,8 @@ async function saveSettings(){
 function logoDraftId(){return S.logoDraft?S.logoDraft.id:S.company.logoId}
 const DEFAULT_LOGO="macadams-logo.png";
 function setLogo(){const im=$("#coLogo2"),b=$("#coBadge");if(!im)return;const id=S.company.logoId;
-  const mac=window.APP_FLAVOR==="macadams";$("#appBadge").hidden=!signedOut()||mac;$("#macBadge").hidden=signedOut()?!mac:(!isDev&&S.company.showMac===false); // Macadams is an add-on per company
+  const mac=window.APP_FLAVOR==="macadams";$("#appBadge").hidden=!signedOut();$("#macBadge").hidden=signedOut()?true:(!isDev&&S.company.showMac===false);
+  {const im=$("#appBadge img"),want=mac?"workforce-icon.png":"app-icon.png";if(im&&!im.src.endsWith(want)){im.src=want;im.alt=mac?"Workforce":"Job Cards"}} // Macadams is an add-on per company
   if(!id||isDev||signedOut()){b.hidden=true;return}
   const u=blobSrc(id);if(u){if(im.getAttribute("src")!==u)im.src=u;b.hidden=false}
   else{b.hidden=true;blobUrl(id).then(x=>{if(x&&S.company.logoId===id)setLogo()}).catch(()=>{})}}

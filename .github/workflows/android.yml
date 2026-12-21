@@ -57,7 +57,7 @@ jobs:
             BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
             "$BT/apksigner" verify --print-certs "$4" | tee /dev/stderr | grep -qi "SHA-256 digest: 9a2b87c8626b44d88f12ec6d5406d2986016b086158ee547686e2367a32e3584" || { echo "::error::$4 is not signed with the app's key"; exit 1; }
           }
-          build macadams com.bakerytech.jobcards "Macadams Job Cards" BakeryJobCards.apk
+          build macadams com.bakerytech.jobcards "Workforce" BakeryJobCards.apk
           build general com.bakerytech.jobcards.general "Job Cards" JobCards.apk
           git checkout -- capacitor.config.json
 

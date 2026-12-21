@@ -2,9 +2,9 @@
 // so a new APK installs over the old one and keeps the job cards on the phone.
 import { readFileSync, writeFileSync, cpSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-// Icon and splash screen: Macadams for the Macadams version, the clipboard for the general Job Cards version
+// Icon and splash screen: the flexing arm for Workforce (the Macadams version), the clipboard for the general Job Cards version
 const FLAVOR = process.env.FLAVOR === "general" ? "general" : "macadams";
-cpSync(FLAVOR === "general" ? "resources/android-general" : "resources/android", "android/app/src/main/res", { recursive: true });
+cpSync(FLAVOR === "general" ? "resources/android-general" : "resources/android-workforce", "android/app/src/main/res", { recursive: true });
 const man = "android/app/src/main/AndroidManifest.xml";
 let m = readFileSync(man, "utf8");
 if (!m.includes("android.permission.CAMERA")) {

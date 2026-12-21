@@ -1,6 +1,6 @@
 {
   "appId": "com.bakerytech.jobcards",
-  "appName": "Macadams Job Cards",
+  "appName": "Workforce",
   "webDir": "www",
   "android": {
     "allowMixedContent": true
