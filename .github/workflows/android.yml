@@ -88,3 +88,47 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/publish-update.mjs
+
+  server-windows:
+    # One-click Windows installer for the company server (no Node.js needed on the PC)
+    needs: apk
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+          mkdir -p dist
+          npx esbuild server/server.js --bundle --platform=node --format=cjs --target=node22 --outfile=dist/server-bundle.js --log-level=warning
+          echo '{"main":"dist/server-bundle.js","output":"dist/sea-prep.blob","disableExperimentalSEAWarning":true}' > sea-config.json
+          node --experimental-sea-config sea-config.json
+          cp "$(command -v node)" dist/JobCardsServer.exe
+          npx --yes postject dist/JobCardsServer.exe NODE_SEA_BLOB dist/sea-prep.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+          cp -r server/public dist/public
+          cp installer/Start.vbs dist/Start.vbs
+          curl -sSL -o dist/cloudflared.exe https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
+      - name: Check the server program starts
+        shell: bash
+        run: |
+          JCS_HOME="$PWD/dist" JCS_OPEN=0 JCS_LINK=0 MIRROR_RELAYS= PORT=8099 ./dist/JobCardsServer.exe > dist/run.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8099/admin/api/status && break; sleep 1; done
+          curl -sf http://localhost:8099/admin/api/status | grep -q setup
+          curl -sf http://localhost:8099/app/ | grep -qi "<html"
+          cat dist/run.log
+          taskkill //F //IM JobCardsServer.exe || true
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DBuild=${{ github.run_number }} installer\server.iss
+      - name: Add it to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          files: dist/JobCardsServerSetup.exe

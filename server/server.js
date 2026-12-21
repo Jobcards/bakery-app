@@ -14,11 +14,16 @@
 // Everything is kept in the "data" folder next to this file.
 "use strict";
 const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto"), os = require("os"), zlib = require("zlib");
-const { verifyEvent } = require("./nostr.js");
+const { verifyEvent, finalizeEvent, getPublicKey } = require("./nostr.js");
 
+// installed as one program (JobCardsServer.exe): its files sit next to the program
+const IS_EXE = (() => { try { return require("node:sea").isSea(); } catch (_) { return false; } })();
+const HOME = process.env.JCS_HOME || (IS_EXE ? path.dirname(process.execPath) : __dirname);
 const PORT = +process.env.PORT || 8080;
-const DATA = process.env.DATA_DIR || path.join(__dirname, "data");
-const PUB = process.env.PUBLIC_DIR || path.join(__dirname, "public");
+const DATA = process.env.DATA_DIR || path.join(HOME, "data");
+const PUB = process.env.PUBLIC_DIR || path.join(HOME, "public");
+// the installed server only listens on this PC; phones reach it through its internet link (see "internet link" below)
+const HOST = process.env.HOST || (IS_EXE ? "127.0.0.1" : "0.0.0.0");
 const EVD = path.join(DATA, "events"), BAK = path.join(DATA, "backups"), CFG = path.join(DATA, "config.json");
 const MIRROR = (process.env.MIRROR_RELAYS ?? "wss://nos.lol,wss://relay.damus.io,wss://relay.primal.net,wss://offchain.pub").split(",").map(s => s.trim()).filter(Boolean);
 const KEEP_BACKUPS = 30, KIND = 30078, APP_TAGS = ["mjc1", "mjc1f", "mjc-log", "mjc-link", "mjc-login"];
@@ -28,8 +33,16 @@ fs.mkdirSync(EVD, { recursive: true }); fs.mkdirSync(BAK, { recursive: true });
 let cfg = { companies: [], admin: null, sessions: {} };
 try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(CFG, "utf8")) }; } catch (_) {}
 const saveCfg = () => { const t = CFG + ".tmp"; fs.writeFileSync(t, JSON.stringify(cfg, null, 1)); fs.renameSync(t, CFG); };
-let pairCode = newCode(), pairAt = Date.now();
-function newCode() { return String(crypto.randomInt(0, 1e6)).padStart(6, "0"); }
+// the connection code a company admin types in the app. It stays the same until a company uses it (or a week passes).
+const ABC = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+function newCode() { let c = ""; for (let i = 0; i < 8; i++) c += ABC[crypto.randomInt(0, ABC.length)]; return c.slice(0, 4) + "-" + c.slice(4); }
+const normCode = v => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const codeHash = c => crypto.createHash("sha256").update("mjc-srv|" + normCode(c)).digest("hex").slice(0, 32);
+if (!cfg.code || Date.now() - (cfg.codeAt || 0) > 7 * 864e5) { cfg.code = newCode(); cfg.codeAt = Date.now(); }
+if (!cfg.sk) cfg.sk = crypto.randomBytes(32).toString("hex"); // this server's own key: it signs where phones can find it
+saveCfg();
+let pairCode = cfg.code, pairAt = cfg.codeAt;
+function setCode() { pairCode = cfg.code = newCode(); pairAt = cfg.codeAt = Date.now(); saveCfg(); announce(); }
 const allowed = pk => cfg.companies.some(c => c.pk === pk && c.active !== false);
 const log = (...a) => console.log(new Date().toLocaleString(), "-", ...a);
 
@@ -132,13 +145,13 @@ function pair(e) {
   if (!verifyEvent(e)) return [false, "invalid: bad signature"];
   const code = (e.tags.find(t => t[0] === "code") || [])[1];
   if (Math.abs(e.created_at - Date.now() / 1000) > 900) return [false, "invalid: check the phone's date and time"];
-  if (!code || code !== pairCode || Date.now() - pairAt > 24 * 3600e3) return [false, "invalid: wrong or old code. Look at the code on the server again"];
+  if (!code || normCode(code) !== normCode(pairCode) || Date.now() - pairAt > 7 * 864e5) return [false, "invalid: wrong or old code. Look at the code on the server again"];
   let name = ""; try { name = String(JSON.parse(e.content).name || "").slice(0, 80); } catch (_) {}
   const had = cfg.companies.find(c => c.pk === e.pubkey);
   if (had) { had.name = name || had.name; had.active = true; } else cfg.companies.push({ pk: e.pubkey, name: name || "Company", at: Date.now(), active: true });
-  saveCfg(); pairCode = newCode(); pairAt = Date.now();
+  saveCfg(); setCode();
   log(`Company paired: ${name || e.pubkey.slice(0, 12)}`); mirrorRestart();
-  return [true, "paired"];
+  return [true, "paired:" + getPublicKey(Buffer.from(cfg.sk, "hex"))];
 }
 
 // ---------- copy in anything the phones sent through the public relays ----------
@@ -202,8 +215,8 @@ async function admin(req, res, url) {
     if (!cfg.admin) return send(res, 200, { setup: true });
     if (!signedIn(req)) return send(res, 200, { signin: true });
     const n = companyCounts(), files = fs.readdirSync(BAK).filter(x => x.endsWith(".jobcards.gz")).sort().reverse();
-    if (Date.now() - pairAt > 24 * 3600e3) { pairCode = newCode(); pairAt = Date.now(); }
-    return send(res, 200, { code: pairCode, addresses: addresses(), companies: cfg.companies.map(c => ({ ...c, records: n[c.pk] || 0 })), records: idx.size,
+    if (Date.now() - pairAt > 7 * 864e5) setCode();
+    return send(res, 200, { code: pairCode, link: LINK, addresses: addresses(), companies: cfg.companies.map(c => ({ ...c, records: n[c.pk] || 0 })), records: idx.size,
       backups: files.map(f => ({ name: f, size: fs.statSync(path.join(BAK, f)).size })), lastBackup: cfg.lastBackup || 0, mirror: MR.status, started: stats.started });
   }
   if (p === "/admin/api/setup" && m === "POST") {
@@ -235,13 +248,45 @@ async function admin(req, res, url) {
     if (b.remove === true) cfg.companies = cfg.companies.filter(x => x !== c);
     saveCfg(); mirrorRestart(); return send(res, 200, {});
   }
-  if (p === "/admin/api/newcode" && m === "POST") { pairCode = newCode(); pairAt = Date.now(); return send(res, 200, { code: pairCode }); }
+  if (p === "/admin/api/newcode" && m === "POST") { setCode(); return send(res, 200, { code: pairCode }); }
   send(res, 404, { error: "Not found" });
 }
 const addresses = () => {
-  const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === "IPv4" && !i.internal).map(i => i.address);
-  return { local: `http://localhost:${PORT}`, wifi: ips.map(ip => `${ip}:${PORT}`), public: process.env.PUBLIC_ADDRESS || cfg.publicAddress || "" };
+  const ips = HOST === "127.0.0.1" ? [] : Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === "IPv4" && !i.internal).map(i => i.address);
+  return { local: `http://localhost:${PORT}`, wifi: ips.map(ip => `${ip}:${PORT}`), public: process.env.PUBLIC_ADDRESS || LINK.url || "" };
 };
+// every address phones can use, best first
+const phoneUrls = () => { const a = addresses(); return [...new Set([process.env.PUBLIC_ADDRESS, LINK.url && LINK.url.replace(/^https:/, "wss:"), ...a.wifi.map(w => "ws://" + w)].filter(Boolean))]; };
+
+// ---------- internet link ----------
+// So phones on mobile data can reach this PC without anyone opening the router: a free Cloudflare link
+// (cloudflared, installed next to the server). Its address can change when the PC restarts; the server tells the
+// phones the new one (see "where phones find this server").
+const LINK = { url: "", state: "off", tries: 0 };
+function startLink() {
+  if (IS_EXE && process.platform === "win32" && !LINK.cleaned) { LINK.cleaned = 1; try { require("child_process").execSync("taskkill /F /IM cloudflared.exe", { stdio: "ignore", windowsHide: true }); } catch (_) {} } // an old link left behind
+  const exe = process.env.CLOUDFLARED || [path.join(HOME, "cloudflared.exe"), path.join(HOME, "cloudflared")].find(f => fs.existsSync(f));
+  if (!exe || process.env.JCS_LINK === "0") { LINK.state = "off"; return; }
+  LINK.state = "starting";
+  const cp = require("child_process").spawn(exe, ["tunnel", "--no-autoupdate", "--url", `http://localhost:${PORT}`], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const look = d => { const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(String(d)); if (m && m[0] !== LINK.url) { LINK.url = m[0]; LINK.state = "on"; LINK.tries = 0; log(`Internet link ready: ${LINK.url}`); setTimeout(announce, 4000); } };
+  cp.stdout.on("data", look); cp.stderr.on("data", look);
+  cp.on("exit", () => { LINK.url = ""; LINK.state = "starting"; LINK.tries++; setTimeout(startLink, Math.min(300000, 5000 * 2 ** Math.min(LINK.tries, 6))); });
+  cp.on("error", () => { LINK.state = "off"; });
+  process.on("exit", () => { try { cp.kill(); } catch (_) {} });
+}
+
+// ---------- where phones find this server ----------
+// The server puts a small signed note on the public relays: "the server with this connection code is at these
+// addresses". The app finds it by the code alone, and phones of paired companies keep finding its current address.
+let annT = null;
+function announce() {
+  clearTimeout(annT); annT = setTimeout(announce, 15 * 60e3);
+  const urls = phoneUrls(); if (!urls.length || !MIRROR.length || typeof WebSocket !== "function") return;
+  const ev = finalizeEvent({ kind: KIND, created_at: Math.floor(Date.now() / 1000), tags: [["d", "mjc-srv"], ["t", "mjc-srv"], ["c", codeHash(pairCode)]], content: JSON.stringify({ urls, v: 1 }) }, Buffer.from(cfg.sk, "hex"));
+  for (const url of MIRROR) { try { const ws = new WebSocket(url); const t = setTimeout(() => { try { ws.close(); } catch (_) {} }, 15000);
+    ws.onopen = () => ws.send(JSON.stringify(["EVENT", ev])); ws.onmessage = () => { clearTimeout(t); try { ws.close(); } catch (_) {} }; ws.onerror = () => {}; } catch (_) {} }
+}
 
 // ---------- web ----------
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".woff": "font/woff", ".json": "application/json", ".ico": "image/x-icon" };
@@ -262,17 +307,19 @@ const server = http.createServer((req, res) => {
   res.writeHead(404, { "Content-Type": "text/plain" }); res.end("Not found");
 });
 server.on("upgrade", (req, socket) => { if ((req.headers.upgrade || "").toLowerCase() === "websocket") wsAccept(req, socket); else socket.destroy(); });
-server.listen(PORT, "0.0.0.0", () => {
+server.listen(PORT, HOST, () => {
   const a = addresses();
   console.log("\nJob Cards company server is running.\n");
   console.log(`  Admin page on this PC:   ${a.local}`);
   for (const w of a.wifi) console.log(`  Server address on Wi-Fi: ${w}`);
   console.log(`\n  Companies on this server: ${cfg.companies.length}   Records kept: ${idx.size}`);
-  console.log(`  Pairing code: ${pairCode}  (type it in the app: Settings > Company server)`);
+  console.log(`  Connection code: ${pairCode}  (type it in the app: Settings > Company server)`);
   if (typeof WebSocket !== "function") console.log("\n  Note: this Node.js is too old to copy in from the public relays. Install the LTS version from nodejs.org.");
   console.log("\nLeave this window open. Close it to stop the server.\n");
-  mirrorRestart();
+  mirrorRestart(); startLink(); setTimeout(announce, 3000);
+  if (IS_EXE && process.env.JCS_OPEN !== "0" && !cfg.admin) require("child_process").exec(`start "" "http://localhost:${PORT}"`); // first run: open the page
 });
+server.on("error", e => { if (e.code === "EADDRINUSE") { console.log("The server is already running on this PC. Opening its page…"); if (IS_EXE) require("child_process").exec(`start "" "http://localhost:${PORT}"`); setTimeout(() => process.exit(0), 1500); } else throw e; });
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));
 
 const ADMIN_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Job Cards server</title>
@@ -288,9 +335,9 @@ const kb=n=>n>1e6?(n/1e6).toFixed(1)+" MB":Math.ceil(n/1e3)+" KB",when=t=>t?new 
 async function load(){const s=await api("/admin/api/status");
  if(s.setup)return $("#m").innerHTML=\`<section><h2>Choose a password for this server</h2><p class="hint">Only for this admin page. Keep it safe.</p><input id="pw" type="password" placeholder="8 or more characters"> <button id="go">Save</button> <span id="e" class="err"></span></section>\`,$("#go").onclick=()=>api("/admin/api/setup",{method:"POST",body:JSON.stringify({password:$("#pw").value})}).then(load).catch(e=>$("#e").textContent=e.message);
  if(s.signin)return $("#m").innerHTML=\`<section><h2>Sign in</h2><input id="pw" type="password" placeholder="Server password"> <button id="go">Sign in</button> <span id="e" class="err"></span></section>\`,$("#go").onclick=()=>api("/admin/api/signin",{method:"POST",body:JSON.stringify({password:$("#pw").value})}).then(load).catch(e=>$("#e").textContent=e.message);
- const addr=[...(s.addresses.public?[s.addresses.public]:[]),...s.addresses.wifi];
- $("#m").innerHTML=\`<section><h2>Add a company</h2><p class="hint">The company admin opens the app, goes to <b>Settings &gt; Company server</b>, and types the server address and this code. From then on that company's phones sync through this server and everything is kept here. Each code works once.</p>
-  <div class="code" id="code">\${s.code}</div><p>Server address: \${addr.map(a=>\`<b class="mono">\${esc(a)}</b>\`).join(" or ")||"–"}</p><button class="plain" id="nc">New code</button></section>
+ const net=s.link.state==="on"?'<span class="ok">● Online: phones can reach this server from anywhere</span>':s.link.state==="starting"?'<span>● Connecting to the internet…</span>':s.addresses.wifi.length?'<span>● Phones on this Wi-Fi only</span>':'<span class="err">● Phones cannot reach this server yet</span>';
+ $("#m").innerHTML=\`<section><h2>Connect a company</h2><p>\${net}</p><p class="hint">On the company admin's phone, open the Job Cards app and go to <b>Settings &gt; Company server</b>. Type this code and tap <b>Connect</b>. That's all: the company's phones then sync through this server and everything is kept and backed up here.</p>
+  <div class="code" id="code">\${s.code}</div><p class="hint">Each code works for one company. A new one appears after it's used.</p><button class="plain" id="nc">New code</button></section>
  <section><h2>Companies on this server</h2>\${s.companies.length?\`<table><tr><th>Company</th><th>Records kept</th><th>Since</th><th></th></tr>\${s.companies.map(c=>\`<tr><td>\${esc(c.name)}\${c.active===false?' <span class="err">(switched off)</span>':""}</td><td>\${c.records}</td><td>\${new Date(c.at).toLocaleDateString()}</td><td><button class="plain" data-pk="\${c.pk}" data-on="\${c.active===false}">\${c.active===false?"Switch on":"Switch off"}</button></td></tr>\`).join("")}</table>\`:'<p class="hint">None yet.</p>'}
   <p class="hint">A switched-off company's phones keep working through the public relays, but nothing new is kept here.</p></section>
  <section><h2>Backups</h2><p>Last backup: <b>\${when(s.lastBackup)}</b>. A backup is made every night at 2am and kept for 30 days. The data in it is encrypted by the phones.</p>

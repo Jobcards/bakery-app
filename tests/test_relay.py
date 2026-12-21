@@ -263,7 +263,7 @@ async def main():
     await shot(sp,"t5_back_pt.png")
     # company server: ZSP pairs its own server; its phones sync through it and it keeps everything
     import urllib.request, http.cookiejar, tempfile
-    sd=tempfile.mkdtemp(); srv=subprocess.Popen(["node",os.path.join(os.path.dirname(HERE),"server","server.js")],env={**os.environ,"PORT":"8792","DATA_DIR":sd,"MIRROR_RELAYS":"ws://localhost:7447"},stdout=subprocess.DEVNULL)
+    sd=tempfile.mkdtemp(); srv=subprocess.Popen(["node",os.path.join(os.path.dirname(HERE),"server","server.js")],env={**os.environ,"PORT":"8792","DATA_DIR":sd,"MIRROR_RELAYS":"ws://localhost:7447","PUBLIC_ADDRESS":"ws://localhost:8792"},stdout=subprocess.DEVNULL)
     try:
         cj=http.cookiejar.CookieJar(); op=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
         def sv(path,body=None):
@@ -271,9 +271,10 @@ async def main():
                 try: return json.loads(op.open(urllib.request.Request("http://localhost:8792"+path,data=json.dumps(body).encode() if body is not None else None,method="POST" if body is not None else "GET"),timeout=10).read())
                 except urllib.error.URLError: time.sleep(0.25)
         sv("/admin/api/status"); sv("/admin/api/setup",{"password":"server-pass-1"}); code=sv("/admin/api/status")["code"]
-        await ap.click("#settingsBtn"); await ap.fill("#srv_addr","localhost:8792"); await ap.fill("#srv_code","000000" if code!="000000" else "111111"); await ap.click("#srvPair"); await ap.wait_for_selector("text=Wrong or old code",timeout=20000); ok("wrong pairing code is refused",True)
-        await ap.fill("#srv_code",code); await shot(ap,"s1_server_pair.png"); await ap.click("#srvPair"); await ap.wait_for_selector("text=records are on the server",timeout=60000)
-        ok("admin connected the company to its server",await ap.locator("text=This company syncs through its own server").count()==1)
+        await asyncio.sleep(4) # the server posts where it is
+        await ap.click("#settingsBtn"); await ap.fill("#srv_code","AAAA-BBBB"); await ap.click("#srvPair"); await ap.wait_for_selector("text=No server found with that code",timeout=30000); ok("an unknown code finds no server",True)
+        await ap.fill("#srv_code",code.lower().replace("-"," ")); await shot(ap,"s1_server_pair.png"); await ap.click("#srvPair"); await ap.wait_for_selector("text=records are on the server",timeout=60000)
+        ok("admin connected the company to its server with just the code",await ap.locator("text=This company syncs through its own server").count()==1)
         st=sv("/admin/api/status"); ok("server lists the company and holds its records",st["companies"][0]["name"].startswith("Zululand") and st["companies"][0]["records"]>=10,st["companies"])
         await sp.wait_for_function("RELAYS.includes('ws://localhost:8792')",timeout=30000); ok("the technician's phone picked up the company server by itself",True)
         before=sv("/admin/api/status")["records"]

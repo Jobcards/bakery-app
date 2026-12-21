@@ -5,8 +5,10 @@ HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.dirname(HERE)
 results=[]
 def ok(name,cond,extra=""): results.append(bool(cond)); print(("PASS " if cond else "FAIL ")+name+(f"  [{extra}]" if not cond and extra else ""))
 def cli(*a): return json.loads(subprocess.run(["node",os.path.join(HERE,"server_client.mjs"),*a],capture_output=True,text=True,timeout=30).stdout.strip().splitlines()[-1])
-def start(data,port,mirror=""):
-    env={**os.environ,"PORT":str(port),"DATA_DIR":data,"MIRROR_RELAYS":mirror}
+FAKECF=os.path.join(tempfile.mkdtemp(),"cloudflared")
+open(FAKECF,"w").write("#!/bin/sh\necho 'INF |  https://fake-link-test.trycloudflare.com  |' 1>&2\nexec sleep 3600\n"); os.chmod(FAKECF,0o755)
+def start(data,port,mirror="",extra=None):
+    env={**os.environ,"PORT":str(port),"DATA_DIR":data,"MIRROR_RELAYS":mirror,**(extra or {})}
     p=subprocess.Popen(["node",os.path.join(ROOT,"server","server.js")],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
     for _ in range(50):
         try: urllib.request.urlopen(f"http://localhost:{port}/admin/api/status",timeout=1); return p
@@ -21,7 +23,8 @@ def web(port):
     return call
 d1=tempfile.mkdtemp(); d2=tempfile.mkdtemp()
 pubrelay=subprocess.Popen(["node",os.path.join(HERE,"relay.js"),"7448"],stdout=subprocess.DEVNULL); time.sleep(0.6)
-srv=start(d1,8790,"ws://localhost:7448"); W="ws://localhost:8790"
+import hashlib
+srv=start(d1,8790,"ws://localhost:7448",{"CLOUDFLARED":FAKECF}); W="ws://localhost:8790"
 try:
     call=web(8790)
     ok("admin page asks for a server password first",call("/admin/api/status")[1].get("setup"))
@@ -29,13 +32,17 @@ try:
     ok("server password set",call("/admin/api/setup",{"password":"server-pass-1"})[0]==200)
     other=web(8790); ok("someone else can't see the admin page",other("/admin/api/status")[1].get("signin") and other("/admin/api/backup",{})[0]==401)
     ok("wrong server password refused",other("/admin/api/signin",{"password":"nope-nope"})[0]==401)
-    st=call("/admin/api/status")[1]; code=st["code"]; ok("pairing code shown",len(code)==6 and code.isdigit())
+    st=call("/admin/api/status")[1]; code=st["code"]; ok("connection code shown (like K7P2-9XMQ)",len(code)==9 and code[4]=="-",code)
+    time.sleep(4.5); st=call("/admin/api/status")[1]; ok("internet link started and shown",st["link"]["state"]=="on" and "trycloudflare" in st["link"]["url"],st["link"])
+    f=cli("find","ws://localhost:7448"); h=hashlib.sha256(("mjc-srv|"+code.replace("-","")).encode()).hexdigest()[:32]
+    ok("server posts where phones can find it, by its code",f and f[0]["c"]==h and f[0]["urls"][0]=="wss://fake-link-test.trycloudflare.com",f)
     A=cli("key"); B=cli("key")
     r=cli("put",W,A["sk"],"rec1"); ok("a company that isn't paired can't use the server",not r["ok"] and "blocked" in r.get("msg",""),r)
-    ok("wrong pairing code refused",not cli("pair",W,A["sk"],"000000" if code!="000000" else "111111")["ok"])
+    ok("wrong pairing code refused",not cli("pair",W,A["sk"],"AAAA-BBBB")["ok"])
     # something company A sent through a public relay before the server existed
     ok("(public relay has an older record)",cli("put","ws://localhost:7448",A["sk"],"old-from-public")["ok"])
-    ok("company A pairs with the code",cli("pair",W,A["sk"],code,"Zululand Service Providers")["ok"])
+    r=cli("pair",W,A["sk"],code.lower(),"Zululand Service Providers"); ok("company A pairs with the code (any case)",r["ok"])
+    time.sleep(1); f2=cli("find","ws://localhost:7448"); ok("after pairing, a new code is posted",f2[0]["c"]!=h)
     ok("the code only works once",not cli("pair",W,B["sk"],code)["ok"])
     ok("A's phones can sync through the server",cli("put",W,A["sk"],"rec1")["ok"])
     ok("big records (photo parts) go through",cli("put",W,A["sk"],"photo1","",str(90000))["ok"])

@@ -9,5 +9,6 @@ let out;
 if (cmd === "key") { const sk = bytesToHex(generateSecretKey()); out = { sk, pk: getPublicKey(hexToBytes(sk)) }; }
 else if (cmd === "pair") out = await pub(ev(a[0], [["t", "mjc-pair"], ["code", a[1]]], JSON.stringify({ name: a[2] || "Test Co" })));
 else if (cmd === "put") out = await pub(ev(a[0], [["d", a[1]], ["t", "mjc1"]], a[2] || "x".repeat(+a[3] || 10)));
+else if (cmd === "find") { const evs = await pool.querySync([url], { kinds: [30078], "#t": ["mjc-srv"] }, { maxWait: 4000 }); evs.sort((x, y) => y.created_at - x.created_at); out = evs.map(e => ({ pk: e.pubkey, c: (e.tags.find(t => t[0] === "c") || [])[1], urls: JSON.parse(e.content).urls })); }
 else if (cmd === "get") { const evs = await pool.querySync([url], { kinds: [30078], authors: [a[0]] }, { maxWait: 4000 }); out = { n: evs.length, ds: evs.map(e => e.tags.find(t => t[0] === "d")[1]).sort(), sizes: evs.map(e => e.content.length) }; }
 console.log(JSON.stringify(out)); pool.close([url]); setTimeout(() => process.exit(0), 50);

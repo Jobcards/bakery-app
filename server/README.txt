@@ -1,44 +1,30 @@
 JOB CARDS - COMPANY SERVER
 ==========================
 
-One server per company (or one for several companies - each one only ever sees
-its own information). The company's phones sync through it, and it keeps a full
-copy of everything with a backup every night. Only companies you pair with it
-can use it. The job cards are encrypted on the phones; the server stores them
-but can't read them.
+EASY WAY (Windows): download JobCardsServerSetup.exe and double-click it.
+Nothing else to install. If Windows says "Windows protected your PC", click
+"More info" and then "Run anyway".
 
-FIRST TIME (Windows PC)
-1. Install Node.js (the LTS version) from https://nodejs.org - click Next
-   through the installer.
-2. Unzip this folder somewhere it can stay, e.g. C:\JobCardsServer
-3. Double-click "Start Server.bat".
-   If Windows Firewall asks, tick "Private networks" and click "Allow access".
-4. On this PC open http://localhost:8080 in Chrome or Edge and choose a
-   password for the server's page.
+The server then:
+- starts by itself whenever the PC starts (in the background, no window)
+- opens its page the first time, where you choose a password for it
+- shows a connection code, like K7P2-9XMQ
 
-ADD A COMPANY
-5. The server's page shows a 6-number pairing code and the server address.
-6. On the company admin's phone: Settings > Company server. Type the server
-   address and the code, then tap "Connect to the server".
-   Everything on the admin's phone is copied to the server, and all of that
-   company's phones start syncing through it by themselves.
-   Each code works once. Press "New code" for the next company.
+On the company admin's phone: Job Cards app > Settings > Company server, type
+the code, tap Connect. Done. The company's phones sync through this PC from
+anywhere (Wi-Fi or mobile data) and everything is kept here and backed up every
+night. Only companies that connected with a code can use it.
 
-BACKUPS
-- A backup is made every night at 2am and kept for 30 days, in the
-  "data\backups" folder.
-- "Back up now" makes one straight away. "Download" saves a copy - put it on a
-  USB stick or in Google Drive as well.
-- "Restore from a backup file" puts everything back, e.g. on a new PC.
-  Newer changes are kept.
+To open the server's page later: double-click "Job Cards Server" on the desktop.
 
-GOOD TO KNOW
-- Keep the black window open. Closing it stops the server. Phones keep working
-  (they also sync through the public relays) and catch up when it's back.
-- Everything is in the "data" folder. Don't delete it.
-- The server also copies in whatever the company's phones sent through the
-  public relays, so nothing is missed while it was off.
-- Phones on the same Wi-Fi reach it at the "Server address on Wi-Fi". To reach
-  it over mobile data the PC needs an address on the internet - ask for the
-  next step when you're ready.
-- The app itself also runs on this PC: http://localhost:8080/app/
+Keep the PC switched on and set it not to go to sleep. While it's off, the
+phones keep working and the server catches up when it's back.
+
+BACKUPS: every night at 2am, kept 30 days. On the server's page: "Back up now",
+"Download" (keep a copy on a USB stick or in Google Drive) and "Restore from a
+backup file" (for example on a new PC).
+
+---------------------------------------------------------------------------
+WITHOUT THE INSTALLER (any PC with Node.js): run "node server.js" in this
+folder, or double-click "Start Server.bat" on Windows. The page is at
+http://localhost:8080 and phones on the same Wi-Fi can use the address shown.

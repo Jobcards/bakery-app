@@ -578,8 +578,9 @@ document.addEventListener("click",e=>{
   if(t.id==="goSetup"){S.loginMode="setup";render();return}
   if(t.id==="copyDevCode"){copyText(CLUB?.pk||"");return}
   if(t.id==="srvPair"){pairServer();return}
+  if(t.id==="srvAddrBtn"){S.srvAddr=true;const c=$("#srv_code")?.value;render();if(c&&$("#srv_code"))$("#srv_code").value=c;return}
   if(t.id==="srvCopy"){copyToServer();return}
-  if(t.id==="srvOff"){if(!confirm("Stop using the company server? Phones go back to syncing through the public relays only. The server keeps what it has."))return;db.doc("settings/company").set({...(db.peek("settings/company")||{}),server:""}).then(()=>{S.company.server="";useServer("");render();toast("Company server removed")});return}
+  if(t.id==="srvOff"){if(!confirm("Stop using the company server? Phones go back to syncing through the public relays only. The server keeps what it has."))return;db.doc("settings/company").set({...(db.peek("settings/company")||{}),server:"",serverUrls:[],serverPk:""}).then(()=>{S.company.server="";S.company.serverPk="";useServer("");render();toast("Company server removed")});return}
   if(t.dataset.trdl){const [f,to]=t.dataset.trdl.split("|");trDownload(f,to);return}
   if(t.dataset.showorig){S.showOrig=S.showOrig||{};S.showOrig[t.dataset.showorig]=!S.showOrig[t.dataset.showorig];render();return}
   if(t.id==="goDevReset"){S.loginMode="devreset";render();return}
@@ -1626,13 +1627,26 @@ const RELAYS=(()=>{try{const q=new URLSearchParams(location.search).get("relay")
    full, backed-up copy of the company's data. */
 const srvRelay=v=>{v=String(v||"").trim().replace(/\/+$/,"");if(!v)return "";if(/^wss?:\/\//i.test(v))return v;if(/^https:\/\//i.test(v))return "wss://"+v.slice(8);if(/^http:\/\//i.test(v))return "ws://"+v.slice(7);
   return (/^(\d+\.){3}\d+(:\d+)?$|^localhost(:\d+)?$|:\d+$/.test(v)?"ws://":"wss://")+v};
-let SRV="";
-function useServer(url){
-  url=srvRelay(url);if(url===SRV)return;
-  if(SRV){const i=RELAYS.indexOf(SRV);if(i>=0)RELAYS.splice(i,1)}
-  SRV=url;if(url&&!RELAYS.includes(url))RELAYS.push(url);
+let SRV="",SRVS=[];
+function useServer(urls){
+  urls=[...new Set((Array.isArray(urls)?urls:[urls]).map(srvRelay).filter(Boolean))];if(urls.join()===SRVS.join())return;
+  for(const u of SRVS){const i=RELAYS.indexOf(u);if(i>=0)RELAYS.splice(i,1)}
+  SRVS=urls;SRV=urls[0]||"";for(const u of urls)if(!RELAYS.includes(u))RELAYS.push(u);
   if(RL.sub&&CLUB){connectRelay();kickSync(500)}
 }
+/* the company server's current address: it posts it, signed, on the public relays (its internet link can change) */
+const srvCodeHash=c=>NT.bytesToHex(NT.sha256(new TextEncoder().encode("mjc-srv|"+String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"")))).slice(0,32);
+async function srvFind(filter){
+  const pubs=RELAYS.filter(u=>!SRVS.includes(u));
+  const evs=await rpool().querySync(pubs,{kinds:[REC_KIND],"#t":["mjc-srv"],...filter},{maxWait:8000});
+  evs.sort((a,b)=>b.created_at-a.created_at);
+  for(const e of evs){try{if(!NT.verifyEvent(e))continue;const o=JSON.parse(e.content);if(Array.isArray(o.urls)&&o.urls.length)return {pk:e.pubkey,urls:o.urls.map(srvRelay).filter(Boolean)}}catch(_){}}
+  return null;
+}
+async function srvRefresh(){const pk=S.company.serverPk;if(!pk||!hasNT())return;
+  try{const f=await srvFind({authors:[pk],"#d":["mjc-srv"]});if(f&&f.urls.join()!==SRVS.join()){useServer(f.urls);
+    if(isAdmin&&f.urls[0]!==S.company.server)await db.doc("settings/company").set({...(db.peek("settings/company")||{}),server:f.urls[0],serverUrls:f.urls})}}catch(_){}}
+setInterval(()=>{if(profile&&!isDev)srvRefresh()},20*60e3);
 const REC_KIND=30078,APP_T="mjc1",FILE_T="mjc1f",LOGIN_T="mjc-login",PART=28000;
 let CLUB=null;try{CLUB=JSON.parse(LS("club")||"null")}catch(_){}
 let RM={};try{RM=JSON.parse(LS("rmeta")||"{}")||{}}catch(_){}   // record -> [its time, time it was last sent]
@@ -2118,26 +2132,33 @@ function trSection(){ // Settings: the translator on this phone
 function serverSection(){
   if(!isAdmin||isDev||!relayMode())return "";const cur=S.company.server;
   return `<div class="section"><fieldset><legend>Company server</legend>
-    ${cur?`<p>This company syncs through its own server at <b class="mono">${esc(cur)}</b>. Everything is kept there and backed up every night.</p>
+    ${cur?`<p><span class="pill s-done">Connected</span> This company syncs through its own server. Everything is kept there and backed up every night.</p>
       <div class="row"><button class="btn icon-btn" type="button" id="srvCopy">Copy everything to the server again</button><button class="btn" type="button" id="srvOff">Stop using it</button></div>`
-    :`<p class="hint">With a company server, this company's phones sync through your own PC or server, and it keeps a full copy of all your information with a backup every night. Only your company's phones can use it.</p>
-      <label>Server address<input id="srv_addr" placeholder="e.g. 192.168.1.20:8080" autocapitalize="off" autocorrect="off" spellcheck="false" data-notr></label>
-      <label>Pairing code<input id="srv_code" inputmode="numeric" maxlength="6" placeholder="6 numbers from the server's page" data-notr></label>
-      <button class="btn primary" type="button" id="srvPair">Connect to the server</button>`}
+    :`<p class="hint">With your own company server, your phones sync through your own PC and it keeps a full copy of all your information, backed up every night. Only your company's phones can use it.</p>
+      <label>Connection code<input id="srv_code" maxlength="12" placeholder="e.g. K7P2-9XMQ" autocapitalize="characters" autocorrect="off" spellcheck="false" data-notr></label>
+      <p class="hint">The code is on the server's page on the PC.</p>
+      ${S.srvAddr?`<label>Server address<input id="srv_addr" placeholder="e.g. 192.168.1.20:8080" autocapitalize="off" autocorrect="off" spellcheck="false" data-notr></label>`:`<button class="linkbtn" type="button" id="srvAddrBtn">Type the server's address instead</button>`}
+      <button class="btn primary" type="button" id="srvPair">Connect</button>`}
   </fieldset></div>`;
 }
 async function pairServer(){
-  const url=srvRelay($("#srv_addr").value),code=($("#srv_code").value||"").replace(/\D/g,"");
-  if(!url){toast("Type the server's address");return}if(code.length!==6){toast("Type the 6-number code from the server's page");return}
-  const b=$("#srvPair");b.disabled=true;b.textContent="Connecting…";
+  const code=($("#srv_code").value||"").toUpperCase().replace(/[^A-Z0-9]/g,""),typed=srvRelay($("#srv_addr")?.value||"");
+  if(code.length!==8&&!(typed&&code.length===6)){toast("Type the 8-character code from the server's page");return}
+  const b=$("#srvPair");b.disabled=true;b.textContent="Finding your server…";
   try{
+    let urls=typed?[typed]:[],pk="";
+    if(!typed){const f=await srvFind({"#c":[srvCodeHash(code)]});if(!f)throw new Error("notfound");urls=f.urls;pk=f.pk}
+    b.textContent="Connecting…";
     const ev=NT.finalizeEvent({kind:REC_KIND,created_at:Math.floor(Date.now()/1000),tags:[["t","mjc-pair"],["code",code]],content:JSON.stringify({name:S.company.name||""})},skB());
-    await Promise.race([Promise.any(rpool().publish([url],ev)),new Promise((_,no)=>setTimeout(()=>no(new Error("timeout")),15000))]);
-    await db.doc("settings/company").set({...(db.peek("settings/company")||{}),server:url});
-    toast("Connected. Copying your information to the server…");useServer(url);S.company.server=url;render();await copyToServer(url);
+    let ok=null,last=null;
+    for(const u of urls){try{const r=await Promise.race([Promise.any(rpool().publish([u],ev)),new Promise((_,no)=>setTimeout(()=>no(new Error("timeout")),15000))]);ok=u;const m=/paired:([0-9a-f]{64})/.exec(String(r||""));if(m)pk=m[1];break}catch(e){last=e;if(/wrong or old code/.test(String(e?.errors?.[0]?.message||e?.message)))break}}
+    if(!ok)throw last||new Error("timeout");
+    const all=[ok,...urls.filter(u=>u!==ok)];
+    await db.doc("settings/company").set({...(db.peek("settings/company")||{}),server:ok,serverUrls:all,serverPk:pk});
+    toast("Connected. Copying your information to the server…");useServer(all);S.company.server=ok;S.company.serverPk=pk;render();await copyToServer(ok);
   }catch(err){const m=String(err?.errors?.[0]?.message||err?.message||"");
-    toast(/wrong or old code/.test(m)?"Wrong or old code. Look at the code on the server's page again":/timeout|connect|closed|refused|failed/i.test(m)||!m?"Couldn't reach the server. Check the address, and that the phone is on the same network":m.replace(/^invalid: /,""));
-    const x=$("#srvPair");if(x){x.disabled=false;x.textContent="Connect to the server"}}
+    toast(m==="notfound"?"No server found with that code. Check the code, and that the server's PC is on and online":/wrong or old code/.test(m)?"Wrong or old code. Look at the code on the server's page again":/timeout|connect|closed|refused|failed/i.test(m)||!m?"Couldn't reach the server. Check that its PC is on and online":m.replace(/^invalid: /,""));
+    const x=$("#srvPair");if(x){x.disabled=false;x.textContent="Connect"}}
 }
 /* send everything this phone has to the server (the admin's phone has all the company's records) */
 async function copyToServer(url){
@@ -2205,7 +2226,7 @@ function startData(){
     softRender();clearTimeout(trQueue.t);trQueue.t=setTimeout(trQueue,800);
   }));
   unsubs.push(db.collection("customers").onSnapshot(snap=>{S.customers=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.name).sort((a,b)=>(a.name+a.site).localeCompare(b.name+b.site));softRender()}));
-  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};if(relayMode())useServer(d.server||"");S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac!==false,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,lang:LANG_NAMES[d.lang]?d.lang:"en",server:d.server||"",logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};
+  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};if(relayMode()){useServer(d.serverUrls||d.server||"");if(d.serverPk&&!S._srvChecked){S._srvChecked=1;setTimeout(srvRefresh,4000)}}S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac!==false,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,lang:LANG_NAMES[d.lang]?d.lang:"en",server:d.server||"",serverPk:d.serverPk||"",logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};
     $("#coName").textContent=coTitle();setLogo();softRender()}));
 }
 /* ---------- app updates (see vendor.js) ---------- */
