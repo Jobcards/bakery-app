@@ -1836,6 +1836,8 @@ window.onBack=()=>{
    Nostr relays, which keep the latest copy of each record but cannot read it. A login's username and
    password unlock a small "key ticket" holding the company key, so signing in on any phone joins it.
    Used whenever no company server address is set. */
+/* a test run on a relay on this computer: any developer password works there, as it can't reach real companies */
+const TEST_RELAY=(()=>{try{const q=new URLSearchParams(location.search).get("relay");return !!q&&q.split(",").every(u=>/^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u))}catch(_){return false}})();
 const RELAYS=(()=>{try{const q=new URLSearchParams(location.search).get("relay");if(q)return q.split(",")}catch(_){}return ["wss://nos.lol","wss://relay.damus.io","wss://relay.primal.net","wss://offchain.pub"]})();
 /* A company can have its own server (Settings > Company server). Its address is saved in the company's settings, so
    every phone of the company uses it too. Phones sync through it as well as through the public relays, and it keeps a
@@ -2043,7 +2045,9 @@ async function relayApi(path,body){
   if(path==="/api/login")return net(async()=>{
     if(body.username===BASE.username){ // the developer: adds companies, sees none of their job cards
       if(String(body.password||"").length<DEV_MIN)throw {msg:`The developer password must be ${DEV_MIN} or more characters`};
-      const sk=await devKey(body.password);setClub(sk);await carryOverCompanies();
+      const sk=await devKey(body.password);
+      if(!TEST_RELAY&&!DEV_PKS.includes(clubOf(sk).pk))throw {msg:"Wrong username or password"};
+      setClub(sk);await carryOverCompanies();
       const before=LS("devPk");LS("devPk",CLUB.pk);
       if(before&&before!==CLUB.pk)RL.afterEnter=()=>toast("This isn't the developer password used on this phone before. If your companies are missing, sign out and tap Forgot the developer password");
       return {token:"relay",user:{id:"dev",name:"Developer",username:BASE.username,role:"dev",active:true,pv:1}}}
@@ -2112,7 +2116,7 @@ function loginView(){
       <label>New password<input id="r_pass" type="password" autocomplete="new-password" placeholder="${DEV_MIN} or more characters"></label>
       <label>Type it again<input id="r_pass2" type="password" autocomplete="new-password"></label>
     </fieldset></div>
-    <button class="btn primary" type="submit" id="devResetBtn">Set new password</button>
+    <button class="btn primary" type="submit" id="devResetBtn">Set new password</button><span class="mono" id="devResetCode" hidden style="overflow-wrap:anywhere;font-size:.85rem;user-select:all"></span>
     <button class="btn" type="button" id="cancelSetup">Back to sign in</button></form>`;
   if(S.loginMode==="setup")return `<form id="setupForm" class="stack" novalidate>
     <div class="welcome"><h2>${direct?"Start a new company":"Set up the admin"}</h2><p>The admin sees every technician's job cards and gives each technician a login. ${direct?"Do this once, on the admin's phone. The technicians then just sign in.":"You only do this once."}</p></div>
@@ -2196,6 +2200,9 @@ async function doDevReset(){
   if(pw!==pw2){toast("The two passwords don't match");return}
   const b=$("#devResetBtn");b.disabled=true;b.textContent="Moving your companies…";
   try{
+    if(!TEST_RELAY){const npk=clubOf(await devKey(pw)).pk;if(!DEV_PKS.includes(npk)){const pre=$("#devResetCode");
+      if(pre){pre.hidden=false;pre.textContent=npk}
+      throw {msg:"Only the developer codes built into the app can sign in as developer. Send the new code shown below to be added in the next update, then try again"}}}
     const found=new Map(devCompaniesHere());
     const old=CLUB&&CLUB.pk===LS("devPk")?CLUB:null; // the developer key this phone last used: read anything not on the phone yet
     if(old&&hasNT()&&navigator.onLine!==false){try{
@@ -2237,6 +2244,9 @@ async function doSetup(){
 }
 /* a successful sign-in: make sure the job cards on this phone belong to this person, then open the app */
 async function enter(token,user){
+  if(user&&user.role==="dev"&&relayMode()&&!TEST_RELAY&&!(CLUB&&DEV_PKS.includes(CLUB.pk))){ // a developer space not built into the app
+    try{saveAccts(accts().filter(a=>!(a.user&&a.user.role==="dev"&&a.sk===CLUB?.sk)))}catch(_){}
+    setClub(null);clearSession();S.view="login";render();toast("Wrong username or password");return}
   let prev=LS("lastUser");
   if(prev==="u-admin"){dirty={};saveDirty();await db.wipe();prev=null;LS("lastUser",null);LS("techId",null)} // data from the old single-company test setup
   if(prev&&prev!==user.id){
@@ -2499,9 +2509,10 @@ async function copyToServer(url){
 /* ---------- link to developer ----------
    Every company's phones quietly tell the developer about their company (name, admin and its key), encrypted so only
    the developer can read it. If the developer's list is ever lost, signing in as developer brings the companies back. */
-const DEV_PKS=[/* developer codes, from Settings on the developer's phone */
+const DEV_PKS=[/* developer codes, from Settings on the developer's phone. Only these can sign in as developer */
+  "d8a908901501741682afb8699a872cb76c8aac33251dd372b1ab1c85c8598914", // Fred, his companies (21 Dec 2026)
   "2416249c5aea0614d631f4a783c3c29fe1aec456f081d700fd157d679e50a6be", // Fred, 1 Dec 2026
-  ...(()=>{try{return (new URLSearchParams(location.search).get("devpk")||"").split(",").filter(x=>/^[0-9a-f]{64}$/.test(x))}catch(_){return []}})()];
+  ...(()=>{try{return TEST_RELAY?(new URLSearchParams(location.search).get("devpk")||"").split(",").filter(x=>/^[0-9a-f]{64}$/.test(x)):[]}catch(_){return []}})()];
 const LINK_T="mjc-link";
 async function linkToDev(){
   if(!relayMode()||isDev||!profile||!CLUB||!hasNT()||!DEV_PKS.length||navigator.onLine===false)return;
@@ -2583,6 +2594,7 @@ async function boot(){
   if(!window.Native?.isNative()&&/^https?:$/.test(location.protocol)){try{const r=await fetch("/api/status");const j=await r.json();if(j?.app==="macadams-jobcards"){SY.sameOrigin=true;SY.url=location.origin}}catch(_){}}
   if(!SY.sameOrigin)SY.url=LS("server")||"";
   SY.token=LS("token")||"";let p=null;try{p=JSON.parse(LS("profile")||"null")}catch(_){}
+  if(p&&p.role==="dev"&&!SY.url&&!TEST_RELAY&&!(CLUB&&DEV_PKS.includes(CLUB.pk))){setClub(null);p=null} // only the developer codes built in
   if(SY.token&&p&&(SY.url||CLUB)){openApp(p);return}
   clearSession();S.view="login";render();showSync();checkSetup();
 }
