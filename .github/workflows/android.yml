@@ -119,8 +119,8 @@ jobs:
         run: |
           JCS_HOME="$PWD/dist" JCS_OPEN=0 JCS_LINK=0 MIRROR_RELAYS= PORT=8099 ./dist/JobCardsServer.exe > dist/run.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8099/admin/api/status && break; sleep 1; done
-          curl -sf http://localhost:8099/admin/api/status | grep -q setup
-          curl -sf http://localhost:8099/app/ | grep -qi "<html"
+          curl -sf -o dist/st.json http://localhost:8099/admin/api/status && grep -q setup dist/st.json
+          curl -sf -o dist/app.html http://localhost:8099/app/ && grep -qi "<html" dist/app.html
           cat dist/run.log
           taskkill //F //IM JobCardsServer.exe || true
       - name: Make the installer
