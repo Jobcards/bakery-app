@@ -170,6 +170,14 @@ async def main():
     await admin.click(".part:has-text('Steam valve') .pd"); await admin.wait_for_selector("text=Already on this van (3)"); ok("editing shows which vans already carry it",True)
     await admin.click("[data-ptab=markup]"); await admin.fill("#p_mk","40"); await admin.click("#partForm button[type=submit]"); await admin.wait_for_selector("text=Part saved",timeout=10000); await synced(admin)
     await sipho.wait_for_selector(".part:has-text('Steam valve'):has-text('280.00')",timeout=30000); ok("a new price reaches every van with the part (280.00), quantity kept",await sipho.inner_text(".part:has-text('Steam valve') .qty output")=="3")
+    # admin inventory: tools, ladders and loan machines as well as stock
+    ok("admin's tab is called Inventory",(await admin.inner_text("#tabVan")).strip()=="Inventory" and "Van stock" in await sipho.inner_text("#tabVan"))
+    await admin.select_option("#vanTechSel",index=0); await admin.click("[data-ikind=all]")
+    await admin.click("#addPart"); await admin.click("[data-pkind=loan]"); ok("loan machine form",await admin.locator("#p_loanTo").count()==1 and await admin.locator("[data-ptab]").count()==0)
+    await admin.fill("#p_partNo","MX-20-001"); await admin.fill("#p_desc","Spiral mixer 20 L"); await admin.fill("#p_loanTo","Bakery A"); await shot(admin,"v2_loan.png")
+    await admin.click("#partForm button[type=submit]"); await admin.wait_for_selector("text=On loan to Bakery A",timeout=10000); ok("loan machine shows who has it",True)
+    await admin.click("#addPart"); await admin.click("[data-pkind=ladders]"); await admin.fill("#p_partNo","LAD-6"); await admin.fill("#p_desc","6-step ladder"); await admin.click("#partForm button[type=submit]"); await admin.wait_for_selector(".part:has-text('6-step ladder')")
+    await admin.click("[data-ikind=ladders]"); ok("filter by type",await admin.locator(".part").count()==1 and "Ladders (1)" in await admin.inner_text(".chips")); await admin.click("[data-ikind=all]"); await shot(admin,"v3_inventory.png")
     await sipho.click("#tabList")
     # new password and switch off
     await admin.click("#tabTeam"); await admin.click(".member:has-text('Sipho') [data-resetpw]"); await admin.fill("#t_pass","brand-new-99"); await admin.click("#teamSave"); await admin.wait_for_selector("text=New password set",timeout=20000)

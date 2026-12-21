@@ -317,8 +317,8 @@ const signedOut=()=>["login","wait"].includes(S.view);
 /* Two versions of the app: Macadams (Macadams icon) and Job Cards (for other companies). The Macadams add-on tick on a company decides which one its people install. */
 const APK_LINK={macadams:"https://github.com/jobcards/bakery-app/releases/latest/download/BakeryJobCards.apk",general:"https://github.com/jobcards/bakery-app/releases/latest/download/JobCards.apk"};
 const flavorFor=co=>co&&co.showMac===false?"general":"macadams";
-const appLinkText=co=>`Install the ${flavorFor(co)==="general"?"Job Cards":"Macadams Job Cards"} app for ${co.name||"your company"}:\n${APK_LINK[flavorFor(co)]}\n\nOpen the link on the phone, install, then sign in with the username and password your admin gives you.`;
-const coTitle=()=>signedOut()?(window.APP_FLAVOR==="macadams"?"Macadams International":"Job Cards"):isDev?"Developer":(S.company.name||"Job cards");
+const appLinkText=co=>`Install the ${flavorFor(co)==="general"?"Job Cards":"Workforce"} app for ${co.name||"your company"}:\n${APK_LINK[flavorFor(co)]}\n\nOpen the link on the phone, install, then sign in with the username and password your admin gives you.`;
+const coTitle=()=>signedOut()?(window.APP_FLAVOR==="macadams"?"Workforce":"Job Cards"):isDev?"Developer":(S.company.name||"Job cards");
 const STATUSES={open:{label:"Open",cls:"s-open"},done:{label:"Completed",cls:"s-done"},follow:{label:"Follow-up needed",cls:"s-follow"},parts:{label:"Awaiting parts",cls:"s-parts"}};
 const EQUIP=["Rack oven","Deck oven","Convection oven","Combi oven (iCombi)","Pizza oven","Prover","Dough mixer","Confectionery mixer","Kneader","Moulder","Divider / rounder","Bread slicer","Cake slicer","Pastry sheeter","Doughnut fryer","Fryer","Biscuit machine","Water meter / chiller","Chicken griller","Griddle","Fridge","Freezer","Blast chiller","Counter / merchandiser","Slicer","Food waste disposer","Ice machine","Dishwasher"];
 const S={view:"list",invoices:[],quotes:[],invKind:"inv",billTab:"quo",invCfg:null,companies:[],customers:[],custQ:"",custId:null,cards:[],loaded:false,error:null,filter:"all",q:"",detailId:null,form:null,confirmDel:false,company:{name:MACADAMS.name,footer:MACADAMS.footer,logoId:"",logoUrl:"",brandLogos:[]},logoDraft:null,brandDraft:null,vans:{},vanTech:null,vanQ:"",partForm:null,techs:[],names:{},
@@ -343,13 +343,13 @@ const ICONS={machine:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="
 const ic=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 const TITLES={list:"Job cards",detail:"Job card",van:"Van stock",reports:"Reports",settings:"Settings",who:"Welcome",login:"Sign in",wait:"Job cards",team:"Technicians",cust:"Customers",customer:"Customer",inv:"Invoices",invform:"Invoice",invview:"Invoice",quoview:"Quote",dev:"Companies"};
 function dayLabel(d){if(!d)return "No date";if(d===today())return "Today";const y=new Date();y.setDate(y.getDate()-1);if(d===y.toLocaleDateString("en-CA"))return "Yesterday";return new Date(d+"T00:00").toLocaleDateString("en-ZA",{weekday:"short",day:"numeric",month:"short"})}
-function setTab(v){$("#tabList").setAttribute("aria-selected",v==="list"||v==="detail"||v==="form");$("#tabVan").setAttribute("aria-selected",v==="van");$("#tabCust").setAttribute("aria-selected",v==="cust"||v==="customer");$("#tabReports").setAttribute("aria-selected",v==="reports");$("#tabTeam").setAttribute("aria-selected",v==="team");$("#tabInv").setAttribute("aria-selected",["inv","invform","invview","quoview"].includes(v));$("#tabInv").hidden=!billOn();$("#tabInvLbl").textContent=billLabel();
+function setTab(v){{const tv=$("#tabVan");if(tv&&tv.lastChild&&tv.lastChild.nodeType===3){const want=isAdmin?"Inventory":"Van stock";if(tv.lastChild.nodeValue!==want)tv.lastChild.nodeValue=want}}$("#tabList").setAttribute("aria-selected",v==="list"||v==="detail"||v==="form");$("#tabVan").setAttribute("aria-selected",v==="van");$("#tabCust").setAttribute("aria-selected",v==="cust"||v==="customer");$("#tabReports").setAttribute("aria-selected",v==="reports");$("#tabTeam").setAttribute("aria-selected",v==="team");$("#tabInv").setAttribute("aria-selected",["inv","invform","invview","quoview"].includes(v));$("#tabInv").hidden=!billOn();$("#tabInvLbl").textContent=billLabel();
   const bare=["login","who","wait"].includes(v);document.querySelector(".tabbar").hidden=bare||isDev;$("#settingsBtn").hidden=bare;$("#tabTeam").hidden=!isAdmin}
 function render(){
   setTab(S.view);
   $("#fab").hidden=S.view!=="list"||!canWrite;
   $("#coName").textContent=coTitle();setLogo();
-  $("#viewTitle").textContent=S.view==="form"?(S.form?.id?"Edit job card":"New job card"):S.view==="inv"?billLabel():S.view==="invform"?KIND[S.invKind||"inv"].One:(TITLES[S.view]||"Job cards");
+  $("#viewTitle").textContent=S.view==="form"?(S.form?.id?"Edit job card":"New job card"):S.view==="inv"?billLabel():S.view==="invform"?KIND[S.invKind||"inv"].One:S.view==="van"&&isAdmin?"Inventory":(TITLES[S.view]||"Job cards");
   const app=$("#app");
   if(S.view==="list")app.innerHTML=listView();
   else if(S.view==="van")app.innerHTML=vanView();
@@ -597,8 +597,10 @@ document.addEventListener("click",e=>{
   if(t.id==="tabList"){S.view="list";render()}
   else if(t.id==="tabReports"){S.view="reports";render()}
   else if(t.id==="tabVan"){S.view="van";S.partForm=null;if(!S.vanTech)S.vanTech=meId;subVan(S.vanTech);if(isAdmin)S.techs.forEach(subVan);render()}
-  else if(t.id==="addPart"){S.partForm={partNo:"",desc:"",qty:0,min:1};S.partTab="part";render()}
+  else if(t.id==="addPart"){const k=S.stockKind&&S.stockKind!=="all"?S.stockKind:"stock";S.partForm={kind:k,partNo:"",desc:"",qty:k==="stock"?0:1,min:k==="stock"?1:0};S.partTab="part";render()}
   else if(t.dataset.ptab){setPartTab(t.dataset.ptab)}
+  else if(t.dataset.pkind){keepPartInputs();S.partForm.kind=t.dataset.pkind;if(t.dataset.pkind!=="stock"&&!(+S.partForm.qty))S.partForm.qty=1;S.partTab="part";render()}
+  else if(t.dataset.ikind){S.stockKind=t.dataset.ikind;render()}
   else if(t.dataset.editpart){const pt=(S.vans[S.vanTech]||[]).find(x=>x.id===t.dataset.editpart);if(pt){S.partForm={...pt};S.partTab="part";render()}}
   else if(t.id==="cancelPart"){S.partForm=null;render()}
   else if(t.id==="delPart")deletePart();
@@ -747,55 +749,67 @@ function subVan(tid){
     if(S.view==="van"&&!S.partForm)render();else if(S.view==="form")renderUsed();
   },()=>{S.vans[tid]=S.vans[tid]||[]});
 }
+/* Inventory: stock (parts that go on job cards), tools, ladders and loan machines. Each item is kept at a place:
+   a technician's van or the admin's store / workshop. */
+const INV_KINDS=[["stock","Stock"],["tools","Tools"],["ladders","Ladders"],["loan","Loan machines"]];
+const kindOf=p=>INV_KINDS.some(k=>k[0]===p?.kind)?p.kind:"stock";
+const kindName=k=>(INV_KINDS.find(x=>x[0]===k)||INV_KINDS[0])[1];
+const placeName=(t,short)=>t===meId?(isAdmin?"Store / workshop":"My van"):short?techName(t):`${techName(t)}'s van`;
+function keepPartInputs(){const g=id=>$("#"+id);if(!S.partForm||!g("p_partNo"))return;const f=S.partForm;
+  for(const [id,k] of [["p_partNo","partNo"],["p_desc","desc"],["p_qty","qty"],["p_min","min"],["p_price","price"],["p_cost","cost"],["p_mk","markup"],["p_loanTo","loanTo"],["p_loanDate","loanDate"]])if(g(id))f[k]=g(id).value}
 function vanView(){
   const tid=S.vanTech;
   if(!db||!tid)return `<div class="empty"><h2>Van stock</h2><p>Loading van stock…</p></div>`;
   const list=S.vans[tid];const mine=tid===meId;
-  const who=mine?"My van":`${esc(techName(tid))}'s van`;
-  const sel=S.techs.length>1?`<label>Van<select id="vanTechSel">${S.techs.map(t=>`<option value="${esc(t)}" ${t===tid?"selected":""}>${t===meId?"My van":esc(techName(t))}</option>`).join("")}</select></label>`:"";
-  if(S.partForm){const p=S.partForm,tab=isAdmin?(S.partTab||"part"):"part",num=(id,v,more)=>`<input id="${id}" type="number" inputmode="decimal" step="any" min="0" value="${esc(v||"")}" placeholder="0.00"${more||""}>`;
+  const who=esc(placeName(tid));
+  const sel=S.techs.length>1?`<label>${isAdmin?"Where":"Van"}<select id="vanTechSel">${S.techs.map(t=>`<option value="${esc(t)}" ${t===tid?"selected":""}>${esc(placeName(t,true))}</option>`).join("")}</select></label>`:"";
+  if(S.partForm){const p=S.partForm,kind=kindOf(p),isStock=kind==="stock",tab=isAdmin&&isStock?(S.partTab||"part"):"part",num=(id,v,more)=>`<input id="${id}" type="number" inputmode="decimal" step="any" min="0" value="${esc(v||"")}" placeholder="0.00"${more||""}>`;
     const others=isAdmin?S.techs.filter(t=>t!==tid):[];
     const onVan=t=>(S.vans[t]||[]).find(x=>(p.id&&x.id===p.id)||(p.partNo&&(x.partNo||"").toLowerCase()===p.partNo.toLowerCase()));
     return `<form id="partForm" class="stack" novalidate>
-    <div class="formbar"><button class="btn icon-btn" id="cancelPart" type="button">Cancel</button><b>${p.id?"Edit part":"Add part"} · ${who}</b><button class="btn primary icon-btn" type="submit">Save</button></div>
-    ${isAdmin?`<div class="chips" role="tablist"><button type="button" class="chip" role="tab" data-ptab="part" aria-pressed="${tab==="part"}">Part and vans</button><button type="button" class="chip" role="tab" data-ptab="markup" aria-pressed="${tab==="markup"}">Mark-up and price</button></div>`:""}
+    <div class="formbar"><button class="btn icon-btn" id="cancelPart" type="button">Cancel</button><b>${p.id?(isAdmin?"Edit item":"Edit part"):(isAdmin?"Add item":"Add part")} · ${who}</b><button class="btn primary icon-btn" type="submit">Save</button></div>
+    ${isAdmin?`<div class="stack" style="gap:6px"><span class="lbl">Type</span><div class="chips">${INV_KINDS.map(([k,l])=>`<button type="button" class="chip" data-pkind="${k}" aria-pressed="${k===kind}">${l}</button>`).join("")}</div></div>`:""}
+    ${isAdmin&&isStock?`<div class="chips" role="tablist"><button type="button" class="chip" role="tab" data-ptab="part" aria-pressed="${tab==="part"}">Part and vans</button><button type="button" class="chip" role="tab" data-ptab="markup" aria-pressed="${tab==="markup"}">Mark-up and price</button></div>`:""}
     <div class="stack" data-ppane="part" ${tab==="part"?"":"hidden"}>
-    <div class="section"><fieldset><legend>Part</legend>
-      <label>Part no.<input id="p_partNo" value="${esc(p.partNo)}" required></label>
-      <label>Description<input id="p_desc" value="${esc(p.desc)}" placeholder="e.g. Oven door seal"></label>
-      <div class="grid2"><label>Qty on ${mine?"my van":"this van"}<input id="p_qty" type="number" inputmode="numeric" min="0" value="${esc(p.qty)}"></label><label>Re-order at<input id="p_min" type="number" inputmode="numeric" min="0" value="${esc(p.min)}"></label></div>
-      ${isAdmin?"":`<label>Selling price each, excl. VAT${num("p_price",p.price)}</label>`}
+    <div class="section"><fieldset><legend>${isStock?"Part":kindName(kind)}</legend>
+      <label>${isStock?"Part no.":"Item or serial no."}<input id="p_partNo" value="${esc(p.partNo)}" required></label>
+      <label>Description<input id="p_desc" value="${esc(p.desc)}" placeholder="${isStock?"e.g. Oven door seal":kind==="tools"?"e.g. Makita drill":kind==="ladders"?"e.g. 6-step aluminium ladder":"e.g. Spiral mixer 20 litre"}"></label>
+      <div class="grid2"><label>Qty ${mine&&!isAdmin?"on my van":isAdmin&&mine?"in the store":"on this van"}<input id="p_qty" type="number" inputmode="numeric" min="0" value="${esc(p.qty)}"></label>${isStock?`<label>Re-order at<input id="p_min" type="number" inputmode="numeric" min="0" value="${esc(p.min)}"></label>`:""}</div>
+      ${kind==="loan"?`<label>On loan to<input id="p_loanTo" list="loanCust" value="${esc(p.loanTo||"")}" placeholder="Customer, or leave empty if it's back"><datalist id="loanCust">${[...new Set(S.customers.map(c=>c.name))].map(n=>`<option value="${esc(n)}">`).join("")}</datalist></label>
+        <label>Loaned out on<input id="p_loanDate" type="date" value="${esc(p.loanDate||"")}"></label>`:""}
+      ${isAdmin||!isStock?"":`<label>Selling price each, excl. VAT${num("p_price",p.price)}</label>`}
     </fieldset></div>
     ${others.length?`<div class="section"><fieldset><legend>${p.id?"Also put it on these vans":"Put it on these vans too"}</legend>
       <p class="hint">Tick each technician who carries this part and how many go on their van. They see it under Van stock once their phone syncs.</p>
       <div class="stack" style="gap:8px">${others.map(t=>{const h=onVan(t);return `<div class="part"><div class="pd"><b>${esc(techName(t))}</b>${h?`<span>Already on this van (${+h.qty||0})</span>`:""}</div>${h?"":`<div class="row" style="gap:8px;align-items:center"><input class="asgq" type="number" inputmode="numeric" min="0" value="1" data-asgq="${esc(t)}" aria-label="How many for ${esc(techName(t))}"><input class="asgc" type="checkbox" data-asg="${esc(t)}" aria-label="Put it on ${esc(techName(t))}'s van"></div>`}</div>`}).join("")}</div>
     </fieldset></div>`:""}
     </div>
-    ${isAdmin?`<div class="stack" data-ppane="markup" ${tab==="markup"?"":"hidden"}><div class="section"><fieldset><legend>Mark-up</legend>
+    ${isAdmin&&isStock?`<div class="stack" data-ppane="markup" ${tab==="markup"?"":"hidden"}><div class="section"><fieldset><legend>Mark-up</legend>
       <label>Cost price each, excl. VAT${num("p_cost",p.cost)}</label>
       <div class="grid2"><label>Mark-up (%)<input id="p_mk" type="number" inputmode="decimal" step="any" min="0" value="${esc(p.markup??"")}" placeholder="e.g. 30"></label><label>Selling price each${num("p_price",p.price)}</label></div>
       <p class="hint">All prices exclude VAT. Fill in the cost and the mark-up and the selling price works itself out, or type the selling price and the mark-up follows. The selling price goes on job cards, quotes and invoices. Technicians don't see the cost or the mark-up.</p>
       ${p.id&&others.some(t=>(S.vans[t]||[]).some(x=>x.id===p.id))?`<p class="hint">This price is changed on every van that carries this part.</p>`:""}
     </fieldset></div></div>`:""}
-    ${p.id?`<div><button class="btn danger" id="delPart" type="button">Remove part from ${mine?"my van":"this van"}</button></div>`:""}
+    ${p.id?`<div><button class="btn danger" id="delPart" type="button">${isAdmin&&!isStock?"Remove this item":`Remove part from ${mine?"my van":"this van"}`}</button></div>`:""}
   </form>`}
-  const q=S.vanQ.trim().toLowerCase();
-  const rows=(list||[]).filter(p=>!q||[p.partNo,p.desc].join(" ").toLowerCase().includes(q));
-  const low=(list||[]).filter(p=>(+p.qty||0)<=(+p.min||0)).length;
+  const q=S.vanQ.trim().toLowerCase(),fk=S.stockKind||"all";
+  const rows=(list||[]).filter(p=>(fk==="all"||kindOf(p)===fk)&&(!q||[p.partNo,p.desc,p.loanTo].join(" ").toLowerCase().includes(q)));
+  const kinds=isAdmin||(list||[]).some(p=>kindOf(p)!=="stock")?`<div class="chips">${[["all","All"],...INV_KINDS].map(([k,l])=>{const n=k==="all"?(list||[]).length:(list||[]).filter(p=>kindOf(p)===k).length;return `<button type="button" class="chip" data-ikind="${k}" aria-pressed="${k===fk}">${l} (${n})</button>`}).join("")}</div>`:"";
+  const low=(list||[]).filter(p=>kindOf(p)==="stock"&&(+p.qty||0)<=(+p.min||0)).length;
   let body;
   if(!list)body=`<div class="empty"><p>Loading van stock…</p></div>`;
   else if(!list.length)body=`<div class="empty"><h2>No parts on this van yet</h2><p>Add the parts carried on the van with their quantities. Parts picked on a job card come off this list.</p></div>`;
-  else body=rows.length?rows.map(p=>{const isLow=(+p.qty||0)<=(+p.min||0);return `<div class="part${isLow?" low":""}"><button class="pd" type="button" data-editpart="${esc(p.id)}"><b>${esc(p.desc||p.partNo)}</b><span class="mono">${esc(p.partNo)}</span>${+p.price?`<span>, ${money(p.price)}${isAdmin&&+p.markup?` (${+p.markup}% mark-up)`:""}</span>`:""}${isLow?` <span class="pill s-follow">Re-order</span>`:""}</button><div class="qty"><button type="button" data-inc="${esc(p.id)}" data-d="-1" aria-label="One less">−</button><output>${+p.qty||0}</output><button type="button" data-inc="${esc(p.id)}" data-d="1" aria-label="One more">+</button></div></div>`}).join(""):`<div class="empty"><p>No parts match this search.</p></div>`;
-  return `<div class="stack">${sel}
-    <div class="stats"><div class="stat"><b>${list?.length||0}</b><span>Parts</span></div><div class="stat"><b>${(list||[]).reduce((a,p)=>a+(+p.qty||0),0)}</b><span>Items on van</span></div><div class="stat"><b>${low}</b><span>To re-order</span></div></div>
-    <div class="row"><input class="search" id="vq" type="search" placeholder="Search part no. or description" value="${esc(S.vanQ)}" aria-label="Search van stock">${canWrite?`<button class="btn primary" id="addPart" type="button">${ic("plus")}Add part</button>`:""}</div>
+  else body=rows.length?rows.map(p=>{const kd=kindOf(p),isLow=kd==="stock"&&(+p.qty||0)<=(+p.min||0);return `<div class="part${isLow?" low":""}"><button class="pd" type="button" data-editpart="${esc(p.id)}"><b>${esc(p.desc||p.partNo)}</b><span class="mono">${esc(p.partNo)}</span>${kd!=="stock"?`<span>, ${esc(kindName(kd))}</span>`:""}${kd==="loan"&&p.loanTo?`<span class="pill s-await">On loan to ${esc(p.loanTo)}${p.loanDate?` since ${esc(fmtDate(p.loanDate))}`:""}</span>`:""}${kd==="stock"&&+p.price?`<span>, ${money(p.price)}${isAdmin&&+p.markup?` (${+p.markup}% mark-up)`:""}</span>`:""}${isLow?` <span class="pill s-follow">Re-order</span>`:""}</button><div class="qty"><button type="button" data-inc="${esc(p.id)}" data-d="-1" aria-label="One less">−</button><output>${+p.qty||0}</output><button type="button" data-inc="${esc(p.id)}" data-d="1" aria-label="One more">+</button></div></div>`}).join(""):`<div class="empty"><p>No parts match this search.</p></div>`;
+  return `<div class="stack">${sel}${kinds}
+    <div class="stats"><div class="stat"><b>${list?.length||0}</b><span>${isAdmin?"Items":"Parts"}</span></div><div class="stat"><b>${(list||[]).reduce((a,p)=>a+(+p.qty||0),0)}</b><span>${isAdmin&&tid===meId?"Items in store":"Items on van"}</span></div><div class="stat"><b>${low}</b><span>To re-order</span></div>${isAdmin?`<div class="stat"><b>${(list||[]).filter(p=>kindOf(p)==="loan"&&p.loanTo).length}</b><span>On loan</span></div>`:""}</div>
+    <div class="row"><input class="search" id="vq" type="search" placeholder="Search part no. or description" value="${esc(S.vanQ)}" aria-label="Search van stock">${canWrite?`<button class="btn primary" id="addPart" type="button">${ic("plus")}${isAdmin?"Add item":"Add part"}</button>`:""}</div>
     ${body}</div>`;
 }
 async function savePart(){
   const v=id=>($("#"+id)?.value||"").trim(),n=id=>Math.max(0,parseFloat(v(id))||0),partNo=v("p_partNo"),ex=S.partForm;
-  if(!partNo){if(isAdmin)setPartTab("part");toast("Add a part number");return}
-  const now=Date.now(),shared={partNo,desc:v("p_desc"),price:n("p_price"),cost:isAdmin?n("p_cost"):(+ex.cost||0),markup:isAdmin?(v("p_mk")===""?null:n("p_mk")):(ex.markup??null),updatedAt:now};
-  const data={...shared,qty:Math.max(0,parseInt(v("p_qty"))||0),min:Math.max(0,parseInt(v("p_min"))||0)};
+  if(!partNo){if(isAdmin)setPartTab("part");toast(kindOf(ex)==="stock"?"Add a part number":"Add an item or serial number");return}
+  const kind=kindOf(ex),now=Date.now(),shared={kind,partNo,desc:v("p_desc"),price:n("p_price"),cost:isAdmin?n("p_cost"):(+ex.cost||0),markup:isAdmin?(v("p_mk")===""?null:n("p_mk")):(ex.markup??null),updatedAt:now};
+  const data={...shared,qty:Math.max(0,parseInt(v("p_qty"))||0),min:kind==="stock"?Math.max(0,parseInt(v("p_min"))||0):0,...(kind==="loan"?{loanTo:v("p_loanTo"),loanDate:v("p_loanTo")?(v("p_loanDate")||today()):""}:{})};
   const asg=isAdmin?[...document.querySelectorAll("[data-asg]")].filter(x=>x.checked).map(x=>({t:x.dataset.asg,q:Math.max(0,parseInt(document.querySelector(`[data-asgq="${x.dataset.asg}"]`)?.value)||0)})):[];
   const id=ex.id||newId();let err=false;
   try{await db.collection(`vanstock/${S.vanTech}/parts`).doc(id).set(data)}catch(_){toast("Couldn't save the part. Check your signal");return}
@@ -855,7 +869,7 @@ function openPicker(){
 }
 function closePicker(){const el=$("#picker");if(el)el.hidden=true;document.body.style.overflow="";S.pick=null}
 function renderPicker(){
-  const el=$("#picker"),P=S.pick;if(!el||!P)return;const van=S.vans[S.form.techId||meId]||[],q=P.q.trim().toLowerCase();
+  const el=$("#picker"),P=S.pick;if(!el||!P)return;const van=(S.vans[S.form.techId||meId]||[]).filter(p=>kindOf(p)==="stock"),q=P.q.trim().toLowerCase();
   const rows=van.filter(p=>!q||[p.partNo,p.desc].join(" ").toLowerCase().includes(q));
   const n=Object.values(P.sel).reduce((a,b)=>a+b,0);
   el.innerHTML=`<div class="sheet-bar"><div class="wrap formbar"><button class="btn icon-btn" id="pickCancel" type="button">Cancel</button><b>Van stock</b><button class="btn primary icon-btn" id="pickDone" type="button">Use${n?` ${n} item${n===1?"":"s"}`:""}</button></div></div>
@@ -2043,7 +2057,7 @@ function accountSection(){
       <label>App language${langSelect("langSel",LANG)}</label>
       <dl class="kv"><dt>Name</dt><dd>${esc(S.myName)}</dd><dt>Username</dt><dd>${esc(profile?.username||"")}</dd><dt>Role</dt><dd>${isDev?"Developer":isAdmin?"Company admin":"Technician"}</dd><dt>Syncs</dt><dd>${relayMode()?"Phone to phone, no server":"To "+esc(SY.url.replace(/^https?:\/\//,""))}</dd><dt>App version</dt><dd id="appVer">1.0.${esc(String(window.APP_BUILD||0))}</dd><dt>Waiting to sync</dt><dd>${n?n+" change"+(n===1?"":"s"):"Nothing"}</dd></dl>
       <p class="hint">${isDev?"You add companies and their admin logins. Each company only sees its own job cards.":isAdmin?"You see every technician's job cards in your company.":"Your job cards are saved on this phone and go to the admin when the phone is online."}</p>
-      ${!isDev&&window.Native?.isNative()&&flavorFor(S.company)!==window.APP_FLAVOR?`<p class="hint warn">${esc(S.company.name||"Your company")} uses the ${flavorFor(S.company)==="general"?"Job Cards":"Macadams Job Cards"} app. Make sure everything has synced, install it from <a href="${APK_LINK[flavorFor(S.company)]}">this link</a>, sign in there, then remove this one.</p>`:""}
+      ${!isDev&&window.Native?.isNative()&&flavorFor(S.company)!==window.APP_FLAVOR?`<p class="hint warn">${esc(S.company.name||"Your company")} uses the ${flavorFor(S.company)==="general"?"Job Cards":"Workforce"} app. Make sure everything has synced, install it from <a href="${APK_LINK[flavorFor(S.company)]}">this link</a>, sign in there, then remove this one.</p>`:""}
       ${isDev&&CLUB?`<div class="stack" style="gap:6px"><span class="lbl">Developer code</span><span class="mono" id="devCode" style="overflow-wrap:anywhere;font-size:.85rem">${esc(CLUB.pk)}</span><div class="row"><button class="btn icon-btn" id="copyDevCode" type="button">${ic("share")}Copy developer code</button></div><p class="hint">Companies link themselves to the developer with this code. It's safe to share: it can't be used to sign in.</p></div>`:""}
       ${isAdmin&&!isDev?`<div class="row"><button class="btn icon-btn" id="shareApp" type="button">${ic("share")}Share the app link with a tech</button></div>`:""}
       <div class="row"><button class="btn" id="updCheck" type="button">Check for updates</button><button class="btn" id="syncBtn" type="button">Sync now</button><button class="btn" id="signOut" type="button">Sign out</button></div>
