@@ -1195,6 +1195,13 @@ function devView(){
       <div class="stack" style="gap:8px"><span class="lbl">Company logo</span><div class="logo-box" id="c_logoBox">${S.coForm.logo?`<img src="${esc(S.coForm.logo)}" alt="Company logo">`:c.logoThumb?`<img src="${esc(c.logoThumb)}" alt="Company logo">`:c.logoId?`<span class="hint">Logo set. Choose a file to replace it.</span>`:`<span class="hint">No logo yet.</span>`}</div><div class="row"><label class="btn filebtn">Choose logo<input id="c_logo" type="file" accept="image/*" hidden></label></div></div>
       <p class="hint">The name, details and logo show at the top of this company's job cards, summaries and invoices.</p>
     </fieldset></div>
+    <div class="section"><fieldset><legend>Owner</legend>
+      <label>Owner's name<input id="c_ownName" value="${esc(c.ownName||"")}" placeholder="e.g. Luke Marimuthu"></label>
+      <label>Cell number<input id="c_ownPhone" type="tel" value="${esc(c.ownPhone||"")}" placeholder="e.g. +27 82 123 4567"></label>
+      <label>Email<input id="c_ownEmail" type="email" autocapitalize="none" value="${esc(c.ownEmail||"")}" placeholder="e.g. owner@company.co.za"></label>
+      <label>Notes<textarea id="c_ownNotes" rows="3" placeholder="Anything else: ID or company reg, billing, what was agreed">${esc(c.ownNotes||"")}</textarea></label>
+      <p class="hint">Only you see this, on the developer side. The company never sees it.</p>
+    </fieldset></div>
     <div class="section"><fieldset><legend>What the company does</legend>
       <div class="stack" style="gap:6px"><span class="lbl">Departments / trades on its job cards</span><div class="chips wrap">${[...new Set([...TRADES,...(Array.isArray(c.depts)?c.depts:[])])].map(l=>`<button type="button" class="chip" data-codept="${esc(l)}" aria-pressed="${(S.coForm.depts||[]).includes(l)}">${esc(l)}</button>`).join("")}</div>
         <div class="row"><input class="search" id="c_deptNew" placeholder="Add your own, e.g. Solar" style="flex:1 1 160px;padding-left:14px;background-image:none"><button class="btn icon-btn" id="c_deptAdd" type="button">${ic("plus")}Add</button></div></div>
@@ -1218,7 +1225,7 @@ function devView(){
     ${add?"":`<div><button class="btn${c.active===false?"":" danger"}" id="coToggle" type="button">${c.active===false?"Switch this company back on":"Switch this company off"}</button></div>`}</form>`}
   const list=[...S.companies].sort((a,b)=>(a.name||"").localeCompare(b.name||""));
   return `<div class="stack">${pwReqBanner()}<div class="row" style="justify-content:space-between;align-items:center"><span class="hint">${list.length} compan${list.length===1?"y":"ies"}</span><button class="btn primary" id="addCo" type="button">${ic("plus")}Add company</button></div>
-    ${list.length?list.map(c=>`<div class="member${c.active===false?" off":""}"><div class="who">${c.logoThumb?`<img class="cothumb" src="${esc(c.logoThumb)}" alt="">`:""}<b>${esc(c.name)}</b><span>Admin: ${esc(c.adminName)} (${esc(c.adminUser)})</span><span>${c.showMac===true?"With the Macadams logo":"Own logo only"}, ${c.currency||"ZAR"}, ${[c.quotes&&"quotes",c.invoicing&&"invoices"].filter(Boolean).join(" and ")||"no quotes or invoices"}</span></div>
+    ${list.length?list.map(c=>`<div class="member${c.active===false?" off":""}"><div class="who">${c.logoThumb?`<img class="cothumb" src="${esc(c.logoThumb)}" alt="">`:""}<b>${esc(c.name)}</b>${c.ownName||c.ownPhone||c.ownEmail?`<span>Owner: ${[c.ownName&&esc(c.ownName),c.ownPhone&&`<a href="tel:${esc(c.ownPhone.replace(/[^+\d]/g,""))}">${esc(c.ownPhone)}</a>`,c.ownEmail&&`<a href="mailto:${esc(c.ownEmail)}">${esc(c.ownEmail)}</a>`].filter(Boolean).join(" · ")}</span>`:""}${c.ownNotes?`<span class="hint" style="white-space:pre-line">${esc(c.ownNotes)}</span>`:""}<span>Admin: ${esc(c.adminName)} (${esc(c.adminUser)})</span><span>${c.showMac===true?"With the Macadams logo":"Own logo only"}, ${c.currency||"ZAR"}, ${[c.quotes&&"quotes",c.invoicing&&"invoices"].filter(Boolean).join(" and ")||"no quotes or invoices"}</span></div>
       ${c.active===false?`<span class="pill s-open">Switched off</span>`:`<span class="pill s-done">Active</span>`}<div class="row"><button class="btn icon-btn" type="button" data-editco="${esc(c.id)}">${ic("edit")}Edit</button><button class="btn icon-btn" type="button" data-shareco="${esc(c.id)}">${ic("share")}App link</button><button class="btn icon-btn" type="button" data-bbco="${esc(c.id)}">Black box</button>${S.coOff===c.id?`<span class="hint" style="align-self:center">Switch ${esc(c.name)} off?</span><button class="btn icon-btn danger" type="button" data-cooffyes="${esc(c.id)}">Switch off</button><button class="btn icon-btn" type="button" data-cooffno="1">Keep on</button>`:c.active===false?`<button class="btn icon-btn" type="button" data-coon="${esc(c.id)}">Switch on</button>`:`<button class="btn icon-btn danger" type="button" data-cooff="${esc(c.id)}">Switch off</button>`}</div></div>`).join("")
     :`<div class="empty"><h2>No companies yet</h2><p>Add each company with its details and an admin login. Each company only ever sees its own job cards.</p></div>`}</div>`;
 }
@@ -1227,7 +1234,7 @@ async function readDocC(club,path){
   evs.sort((a,b)=>b.created_at-a.created_at);for(const e of evs){try{const r=await readEv(e,club);if(r)return r.d}catch(_){}}return null;
 }
 function keepCoInputs(){const g=id=>$("#"+id);const co=S.coForm.co||(S.coForm.co={});
-  for(const [id,k] of [["c_name","name"],["c_details","details"],["c_adminName","adminName"],["c_adminUser","adminUser"]])if(g(id))co[k]=g(id).value;
+  for(const [id,k] of [["c_name","name"],["c_details","details"],["c_adminName","adminName"],["c_adminUser","adminUser"],["c_ownName","ownName"],["c_ownPhone","ownPhone"],["c_ownEmail","ownEmail"],["c_ownNotes","ownNotes"]])if(g(id))co[k]=g(id).value;
   for(const [id,k] of [["c_inv","invoicing"],["c_quo","quotes"]])if(g(id))co[k]=g(id).checked;
   if(g("c_mac")){co.showMac=g("c_mac").checked;S.coForm.macDefault=g("c_mac").checked}if(g("c_tpl"))co.tpl=g("c_tpl").value;if(g("c_machines"))co.machines=g("c_machines").checked;if(g("c_cur"))co.currency=g("c_cur").value;
   S.coForm.pass=g("c_adminPass")?.value||""}
@@ -1236,6 +1243,7 @@ async function saveCompany(){
   const ord=l=>{const i=TRADES.indexOf(l);return i<0?999:i},depts=(S.coForm.depts||[]).slice().sort((a,b)=>ord(a)-ord(b)),machines=$("#c_machines").checked; // ready-made ones in list order, own ones after
   const name=$("#c_name").value.trim(),details=$("#c_details").value.trim(),invoicing=$("#c_inv").checked,quotes=$("#c_quo").checked,currency=$("#c_cur").value,showMac=$("#c_mac").checked,tpl=$("#c_tpl")?.value||"",pw=$("#c_adminPass").value.trim();
   if(!name){toast("Type the company name");return}
+  const gv=id=>($("#"+id)?.value||"").trim(),owner={ownName:gv("c_ownName"),ownPhone:gv("c_ownPhone"),ownEmail:gv("c_ownEmail"),ownNotes:gv("c_ownNotes")};
   let adminName=old.adminName,adminUser=old.adminUser;
   if(add){adminName=$("#c_adminName").value.trim();adminUser=normUser($("#c_adminUser").value);
     if(!adminName||!adminUser){toast("Type the admin's name and a username");return}
@@ -1253,7 +1261,7 @@ async function saveCompany(){
       await sendDoc("settings/company",{name,footer:details,logoId,logoUrl:"",brandLogos:[],showMac,depts,machines,tpl},now,club);
       const cu=curOf(currency);await sendDoc("settings/invoicing",{...INV0,enabled:invoicing,quotes,currency,taxName:cu.tax,vatRate:cu.rate,vat:cu.rate>0},now,club);
       await sendDoc("settings/account",{active:true},now,club);
-      await db.collection("companies").add({name,details,invoicing,quotes,currency,showMac,depts,machines,tpl,logoThumb:logoId?(S.coForm.thumb||""):"",adminName,adminUser,adminId:admin.id,active:true,sk,logoId,createdAt:now});
+      await db.collection("companies").add({name,details,invoicing,quotes,currency,showMac,depts,machines,tpl,logoThumb:logoId?(S.coForm.thumb||""):"",...owner,adminName,adminUser,adminId:admin.id,active:true,sk,logoId,createdAt:now});
       toast(S.logoFailed?name+" added, but the logo didn't upload. Open Edit and choose it again":name+" added. The admin can sign in now");
     }else{
       const club=clubOf(old.sk);
@@ -1264,7 +1272,7 @@ async function saveCompany(){
         const cu=curOf(currency),chg=currency!==(cur.currency||"ZAR");await sendDoc("settings/invoicing",{...cur,enabled:invoicing,quotes,currency,...(chg?{taxName:cu.tax,vatRate:cu.rate}:{})},now,club)}
       if(pw){await publishTicket(adminUser,pw,club);LS("pwDone:"+adminUser,String(Date.now()));S.pwReqs=(S.pwReqs||[]).filter(r=>r.u!==adminUser);const cur=await readDocC(club,"settings/users");
         if(cur?.list){const list=cur.list.map(x=>x.id===old.adminId?{...x,pv:(x.pv||1)+1}:x);await sendDoc("settings/users",{list,updatedAt:now},now,club)}}
-      await db.doc("companies/"+old.id).update({name,details,invoicing,quotes,currency,showMac,depts,machines,tpl,...(newLogo?{logoId:newLogo,logoThumb:S.coForm.thumb||""}:{}),updatedAt:now});
+      await db.doc("companies/"+old.id).update({name,details,invoicing,quotes,currency,showMac,depts,machines,tpl,...owner,...(newLogo?{logoId:newLogo,logoThumb:S.coForm.thumb||""}:{}),updatedAt:now});
       toast(S.logoFailed?"Company saved, but the logo didn't upload. Check the signal and choose it again":"Company saved");
     }
     S.coForm=null;render();

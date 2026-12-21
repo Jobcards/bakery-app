@@ -202,7 +202,8 @@ async def main():
     await admin.click(".member:has-text('Thabo') [data-toggle]"); await admin.wait_for_selector(".member.off",timeout=20000)
     await thabo.wait_for_selector("#l_user",timeout=30000); await login(thabo,"thabo","mixer-4567"); await thabo.wait_for_selector("text=switched off",timeout=20000); ok("switched-off login is signed out and can't get back in",True)
     # developer gives a company admin a new password, and switches the other company off
-    await dev.click(".member:has-text('Zululand') [data-editco]"); await dev.fill("#c_adminPass","zsp-9999"); await dev.click("#coSave"); await dev.wait_for_selector("text=Company saved",timeout=30000)
+    await dev.click(".member:has-text('Zululand') [data-editco]"); await dev.fill("#c_adminPass","zsp-9999"); await dev.fill("#c_ownName","Owner Olga"); await dev.fill("#c_ownPhone","+27 82 555 1234"); await dev.fill("#c_ownEmail","olga@zsp.test"); await dev.click("#coSave"); await dev.wait_for_selector("text=Company saved",timeout=30000)
+    await dev.wait_for_selector(".member:has-text('Zululand'):has-text('Owner: Owner Olga')",timeout=20000); ok("owner details show on the developer's company list",await dev.locator(".member:has-text('Zululand') a[href='tel:+27825551234']").count()==1)
     await admin.wait_for_selector("#l_user",timeout=40000)
     ok("sign-in screen is neutral: app name, no company or Macadams logo",await admin.eval_on_selector("#coBadge","e=>e.hidden") and await admin.eval_on_selector("#macBadge","e=>e.hidden") and not await admin.eval_on_selector("#appBadge","e=>e.hidden") and await admin.inner_text("#coName")=="Job Cards")
     await shot(admin,"s_signin.png")
