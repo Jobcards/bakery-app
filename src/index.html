@@ -121,6 +121,10 @@ legend{font-size:1.08rem;font-weight:800;color:var(--navy);padding:0;margin-bott
 .section{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px}
 label{display:flex;flex-direction:column;gap:6px;font-size:.88rem;font-weight:600;color:var(--ink);min-width:0}
 label input,label select,label textarea{font-weight:400;font-size:1rem;color:var(--ink);background:#F7F9FC;border:1.5px solid var(--line);border-radius:var(--r);padding:11px 12px;min-height:48px;width:100%}
+.chkrow{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:4px 0}.chkrow>span{flex:1;font-size:.95rem}.chkrow .chips{flex-wrap:nowrap}
+.tlines{display:flex;flex-direction:column;gap:6px}.tlrow{display:flex;gap:6px}.tlrow input{flex:1;min-width:0;font:inherit;background:#F7F9FC;border:1.5px solid var(--line);border-radius:var(--r);padding:8px 10px;min-height:42px}.tlrow .narrow{flex:0 0 6.5em}
+.tlhead span{flex:1;font-size:.8rem;font-weight:700;color:var(--muted)}.tlhead .narrow{flex:0 0 6.5em}.tplTot{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:4px}
+.kv{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed var(--line);padding:3px 0}.kv span{color:var(--muted)}
 .asgq{font-weight:400;font-size:1rem;background:#F7F9FC;border:1.5px solid var(--line);border-radius:var(--r);padding:8px 10px;min-height:44px;width:4.5em}.asgq:focus{border-color:var(--navy);background:#fff;outline:none}
 .asgc{width:26px;height:26px;accent-color:var(--navy)}
 label input:focus,label select:focus,label textarea:focus{border-color:var(--navy);background:#fff;outline:none}
@@ -350,14 +354,15 @@ function render(){
   setTab(S.view);
   $("#fab").hidden=S.view!=="list"||!canWrite;
   $("#coName").textContent=coTitle();setLogo();
-  $("#viewTitle").textContent=S.view==="form"?(S.form?.id?"Edit job card":"New job card"):S.view==="inv"?billLabel():S.view==="invform"?KIND[S.invKind||"inv"].One:S.view==="van"&&isAdmin?"Inventory":(TITLES[S.view]||"Job cards");
+  $("#viewTitle").textContent=S.view==="form"?(S.form?.tpl&&TPL[S.form.tpl]?TPL[S.form.tpl].name:S.form?.id?"Edit job card":"New job card"):S.view==="tplpick"?"New":S.view==="inv"?billLabel():S.view==="invform"?KIND[S.invKind||"inv"].One:S.view==="van"&&isAdmin?"Inventory":(TITLES[S.view]||"Job cards");
   const app=$("#app");
   if(S.view==="list")app.innerHTML=listView();
   else if(S.view==="van")app.innerHTML=vanView();
   else if(S.view==="detail")app.innerHTML=detailView();
   else if(S.view==="reports")app.innerHTML=reportsView();
   else if(S.view==="settings")app.innerHTML=settingsView();
-  else if(S.view==="form"){app.innerHTML=formView();bindForm()}
+  else if(S.view==="form"){app.innerHTML=S.form?.tpl&&TPL[S.form.tpl]?tplFormView():formView();bindForm()}
+  else if(S.view==="tplpick")app.innerHTML=tplPickView();
   else if(S.view==="login")app.innerHTML=loginView();
   else if(S.view==="team")app.innerHTML=teamView();
   else if(S.view==="server")app.innerHTML=serverView();
@@ -425,6 +430,7 @@ function detailView(){
       ${c.serial?`<dt>Serial no.</dt><dd class="mono">${esc(c.serial)}</dd>`:""}
       ${c.custRef?`<dt>Order / ref no.</dt><dd class="mono">${esc(c.custRef)}</dd>`:""}
     </dl></div>
+    ${c.tpl&&TPL[c.tpl]?`<div class="section stack"><div class="block"><h3>${esc(TPL[c.tpl].name)}</h3></div>${tplDetail(c)}</div>`:""}
     <div class="section stack">${trNote}${blk("Fault reported",c.fault)}${blk("Work done",c.work)}${c.partsUsed?.length?`<div class="block"><h3>Parts from van</h3><p>${c.partsUsed.map(u=>`${u.qty} × ${esc(u.partNo)} ${esc(u.desc)}`).join("\n")}</p></div>`:""}${blk("Other parts",c.parts)}${blk("Parts needed",c.partsNeeded)}${c.loans?.length?`<div class="block"><h3>Loan machine left with the customer</h3><p>${c.loans.map(l=>esc(loanLabel(l))).join("\n")}</p></div>`:""}${c.loanBack?.length?`<div class="block"><h3>Loan machine collected</h3><p>${c.loanBack.map(l=>esc(loanLabel(l))).join("\n")}</p></div>`:""}${blk("Follow-up / notes",c.notes)}${!(c.fault||c.work||c.parts||c.notes||c.partsUsed?.length)?`<p class="hint">No details written yet.</p>`:""}</div>
     ${c.photos?.length?`<div class="section"><div class="block"><h3>Photos</h3></div><div class="gallery">${c.photos.map(p=>`<figure><img ${imgSrc(p.id)} alt="${esc(p.caption||"Job photo")}">${p.caption?`<figcaption>${esc(p.caption)}</figcaption>`:""}</figure>`).join("")}</div></div>`:""}
     ${c.signId||c.signName?`<div class="section stack"><div class="block"><h3>Customer sign-off</h3></div>${c.signId?`<div class="signbox"><img ${imgSrc(c.signId)} alt="Customer signature"></div>`:""}<p class="hint">${esc(c.signName||"")}${c.signedAt?`${c.signName?", ":""}signed ${new Date(c.signedAt).toLocaleDateString("en-GB")}`:""}</p></div>`:""}
@@ -579,6 +585,11 @@ document.addEventListener("click",e=>{
   if(t.dataset.mach!=null){pickMachine(+t.dataset.mach);return}
   if(t.dataset.tog){const i=t.dataset.tog.indexOf(":"),k=t.dataset.tog.slice(0,i),v=decodeURIComponent(t.dataset.tog.slice(i+1)),el=$("#f_"+k),cur=listOf(el.value),on=!cur.includes(v);
     el.value=(on?[...cur,v]:cur.filter(x=>x!==v)).join(",");t.setAttribute("aria-pressed",on);return}
+  if(t.dataset.xchoice&&S.form){const [k,v]=t.dataset.xchoice.split("|");const cur=tplGet(S.form,k);tplSet(S.form,k,cur===v?"":v);document.querySelectorAll(`[data-xchoice^="${k}|"]`).forEach(b=>b.setAttribute("aria-pressed",b.dataset.xchoice===`${k}|${tplGet(S.form,k)}`));return}
+  if(t.dataset.chk&&S.form){const [k,i,v]=t.dataset.chk.split("|");const arr=[...(tplGet(S.form,k)||[])];arr[+i]=arr[+i]===v?"":v;tplSet(S.form,k,arr);document.querySelectorAll(`[data-chk^="${k}|${i}|"]`).forEach(b=>b.setAttribute("aria-pressed",b.dataset.chk===`${k}|${i}|${arr[+i]}`));return}
+  if(t.dataset.addline&&S.form){const L=TPL[S.form.tpl].sections.find(x=>x.lines?.k===t.dataset.addline).lines,box=document.querySelector(`[data-lines="${L.k}"]`);if(!box)return;const i=+box.dataset.n;
+    const row=document.createElement("div");row.className="tlrow";row.innerHTML=L.cols.map(([k,l,ty])=>`<input class="${ty?"narrow":""}" id="ln_${L.k.replace(".","_")}_${i}_${k}" ${ty?`inputmode="decimal"`:""} aria-label="${esc(l)}">`).join("");
+    t.parentElement.before(row);box.dataset.n=i+1;row.querySelector("input")?.focus();return}
   if(t.dataset.status){$("#f_status").value=t.dataset.status;document.querySelectorAll("[data-status]").forEach(b=>b.setAttribute("aria-pressed",b===t));return}
   if(t.id==="signClear"){clearPad();return}
   if(t.id==="signAgain"){signAgain();return}
@@ -622,7 +633,8 @@ document.addEventListener("click",e=>{
   else if(t.dataset.brm!=null){keepSettingsInputs();const a=brandDraft().slice();a.splice(+t.dataset.brm,1);S.brandDraft=a;render()}
   else if(t.id==="settingsBtn"){S.logoDraft=null;S.setDraft=null;S.brandDraft=null;S.view="settings";render()}
   else if(t.id==="logoRm"){keepSettingsInputs();S.logoDraft={id:"",url:""};render()}
-  else if(t.id==="fab")startForm(null);
+  else if(t.id==="fab"){if(coTpls().length){S.view="tplpick";render()}else startForm(null)}
+  else if(t.dataset.newtpl){startForm(null,{tpl:t.dataset.newtpl})}
   else if(t.dataset.go){S.view=t.dataset.go;render()}
   else if(t.dataset.open){S.detailId=t.dataset.open;S.confirmDel=false;S.view="detail";render()}
   else if(t.dataset.filter){S.filter=t.dataset.filter;render()}
@@ -647,6 +659,7 @@ document.addEventListener("input",e=>{
   else if(e.target.id==="vq"){S.vanQ=e.target.value;const pos=e.target.selectionStart;render();const q=$("#vq");q.focus();try{q.setSelectionRange(pos,pos)}catch(_){}}
   else if(e.target.dataset.cap!=null){S.form.photos[+e.target.dataset.cap].caption=e.target.value}
   else if(["p_cost","p_mk","p_price"].includes(e.target.id))markupInput(e.target.id);
+  else if(S.form?.tpl&&(e.target.id?.startsWith("ln_")||e.target.id==="x_labour"||e.target.id==="x_transport"))tplRefreshTotals();
   else if(e.target.dataset.asgq){const c=document.querySelector(`[data-asg="${e.target.dataset.asgq}"]`);if(c)c.checked=(parseInt(e.target.value)||0)>0}
 });
 document.addEventListener("change",e=>{
@@ -669,11 +682,15 @@ document.addEventListener("submit",e=>{e.preventDefault();if(e.target.id==="part
 /* ---------- form ---------- */
 const FIELD_NAMES={jobType:"job type",dept:"department",partsNeeded:"parts needed",km:"km",signName:"signed by",serviceCo:"service company",jobNo:"job number",date:"date",timeIn:"time in",timeOut:"time out",customer:"customer",site:"site",contact:"contact",custRef:"order no.",equipment:"equipment",model:"model",serial:"serial",fault:"fault",work:"work done",parts:"parts",notes:"notes"};
 const FIELDS=["jobType","dept","partsNeeded","km","signName","serviceCo","jobNo","date","timeIn","timeOut","status","customer","site","contact","custRef","equipment","model","serial","fault","work","parts","notes"];
+function tplPickView(){return `<div class="stack"><div class="formbar"><button class="btn icon-btn" data-go="list" type="button">Cancel</button><b>What are you filling in?</b><span></span></div>
+  ${coTpls().map(k=>`<button class="btn primary big" type="button" data-newtpl="${k}" style="padding:22px;font-size:1.1rem">${esc(TPL[k].name)}</button>`).join("")}</div>`}
 function startForm(c,pre){
   S.form=c?{...c,photos:(c.photos||[]).map(p=>({...p})),partsUsed:(c.partsUsed||[]).map(u=>({...u})),_orig:(c.partsUsed||[]).map(u=>({...u})),loans:(c.loans||[]).map(l=>({...l})),loanBack:(c.loanBack||[]).map(l=>({...l}))}:{partsUsed:[],_orig:[],jobNo:newJobNo(),date:today(),timeIn:"",timeOut:"",status:"done",serviceCo:LS("serviceCo")||"",customer:"",site:"",contact:"",custRef:"",equipment:"",model:"",serial:"",fault:"",work:"",parts:"",notes:"",signName:"",jobType:"",dept:"",partsNeeded:"",photos:[],...(pre||{})};
   // the form is in the writer's language: someone editing a card written in another language edits the translation, if there is one
   if(c){const t=cardIn(c,LANG);if(t._trFrom){for(const f of TR_FIELDS)S.form[f]=t[f];S.form.photos=S.form.photos.map((p,i)=>({...p,caption:t.photos?.[i]?.caption??p.caption}));S.form._lang=LANG}else S.form._lang=cardLang(c)}
   else S.form._lang=LANG;
+  if(!c&&pre?.tpl){S.form.tpl=pre.tpl;S.form.x={}}
+  if(S.form.tpl)S.form.x=JSON.parse(JSON.stringify(S.form.x||{}));S.tplRows={};
   S.view="form";subVan(S.form.techId||meId);render();
 }
 function bindForm(){
@@ -701,7 +718,7 @@ async function addPhotos(files){
   }
 }
 async function saveCard(){
-  readForm();const f=S.form;
+  readForm();if(S.form.tpl)readTplForm();const f=S.form;
   if(!f.jobNo){toast("Add a job number");$("#f_jobNo").focus();return}
   if(f.photos.some(p=>p.uploading)){toast("Wait for photos to finish saving");return}
   if(!db){toast("Can't reach the job card store. Reopen the app and try again");return}
@@ -709,6 +726,7 @@ async function saveCard(){
   data.photos=f.photos.filter(p=>p.id).map(p=>({id:p.id,url:p.url||"",caption:p.caption||""}));
   data.partsUsed=(f.partsUsed||[]).map(u=>({partId:u.partId,partNo:u.partNo||"",desc:u.desc||"",qty:+u.qty||0,price:+u.price||0}));
   data.loans=(f.loans||[]).map(l=>({id:l.id,partNo:l.partNo||"",desc:l.desc||""}));data.loanBack=(f.loanBack||[]).map(l=>({id:l.id,partNo:l.partNo||"",desc:l.desc||""}));
+  if(f.tpl){data.tpl=f.tpl;data.x=f.x||{}}
   data.updatedAt=Date.now();data.lang=f._lang||LANG;if(data.serviceCo)LS("serviceCo",data.serviceCo);
   if(/^\d{6}$/.test(data.jobNo)&&Math.floor(+data.jobNo/10000)===myBlock())LS("lastNo:"+meId,String(Math.max(+LS("lastNo:"+meId)||0,+data.jobNo%10000)));
   let sign={id:f.signId||"",at:f.signedAt||0};if(f._signCleared)sign={id:"",at:0};
@@ -1183,6 +1201,7 @@ function devView(){
       <label class="check"><input type="checkbox" id="c_machines" ${c.machines===false?"":"checked"}><span>Works on machines (job cards ask for machine, model and serial number)</span></label>
     </fieldset></div>
     <div class="section"><fieldset><legend>Macadams add-on</legend>
+      <label>Job card layout<select id="c_tpl"><option value="">Standard job card</option>${Object.entries(TPL_SETS).map(([k,v])=>`<option value="${k}" ${(c.tpl||"")===k?"selected":""}>${esc(v.name)}</option>`).join("")}</select></label>
       <label class="check"><input type="checkbox" id="c_mac" ${c.showMac===true||(add&&S.coForm.macDefault)?"checked":""}><span>Macadams service provider: Macadams logo, "Authorised service provider for MACADAMS INTERNATIONAL" on job cards, and the Macadams machine list</span></label>
     </fieldset></div>
     <div class="section"><fieldset><legend>Quotes, invoices and currency</legend>
@@ -1210,12 +1229,12 @@ async function readDocC(club,path){
 function keepCoInputs(){const g=id=>$("#"+id);const co=S.coForm.co||(S.coForm.co={});
   for(const [id,k] of [["c_name","name"],["c_details","details"],["c_adminName","adminName"],["c_adminUser","adminUser"]])if(g(id))co[k]=g(id).value;
   for(const [id,k] of [["c_inv","invoicing"],["c_quo","quotes"]])if(g(id))co[k]=g(id).checked;
-  if(g("c_mac")){co.showMac=g("c_mac").checked;S.coForm.macDefault=g("c_mac").checked}if(g("c_machines"))co.machines=g("c_machines").checked;if(g("c_cur"))co.currency=g("c_cur").value;
+  if(g("c_mac")){co.showMac=g("c_mac").checked;S.coForm.macDefault=g("c_mac").checked}if(g("c_tpl"))co.tpl=g("c_tpl").value;if(g("c_machines"))co.machines=g("c_machines").checked;if(g("c_cur"))co.currency=g("c_cur").value;
   S.coForm.pass=g("c_adminPass")?.value||""}
 async function saveCompany(){
   const f=S.coForm,add=f.mode==="add",old=f.co||{};
   const ord=l=>{const i=TRADES.indexOf(l);return i<0?999:i},depts=(S.coForm.depts||[]).slice().sort((a,b)=>ord(a)-ord(b)),machines=$("#c_machines").checked; // ready-made ones in list order, own ones after
-  const name=$("#c_name").value.trim(),details=$("#c_details").value.trim(),invoicing=$("#c_inv").checked,quotes=$("#c_quo").checked,currency=$("#c_cur").value,showMac=$("#c_mac").checked,pw=$("#c_adminPass").value.trim();
+  const name=$("#c_name").value.trim(),details=$("#c_details").value.trim(),invoicing=$("#c_inv").checked,quotes=$("#c_quo").checked,currency=$("#c_cur").value,showMac=$("#c_mac").checked,tpl=$("#c_tpl")?.value||"",pw=$("#c_adminPass").value.trim();
   if(!name){toast("Type the company name");return}
   let adminName=old.adminName,adminUser=old.adminUser;
   if(add){adminName=$("#c_adminName").value.trim();adminUser=normUser($("#c_adminUser").value);
@@ -1231,21 +1250,21 @@ async function saveCompany(){
       await publishTicket(adminUser,pw,club);
       await sendDoc("settings/users",{list:[admin],updatedAt:now},now,club);
       const logoId=await sendLogo(club,now);
-      await sendDoc("settings/company",{name,footer:details,logoId,logoUrl:"",brandLogos:[],showMac,depts,machines},now,club);
+      await sendDoc("settings/company",{name,footer:details,logoId,logoUrl:"",brandLogos:[],showMac,depts,machines,tpl},now,club);
       const cu=curOf(currency);await sendDoc("settings/invoicing",{...INV0,enabled:invoicing,quotes,currency,taxName:cu.tax,vatRate:cu.rate,vat:cu.rate>0},now,club);
       await sendDoc("settings/account",{active:true},now,club);
-      await db.collection("companies").add({name,details,invoicing,quotes,currency,showMac,depts,machines,logoThumb:logoId?(S.coForm.thumb||""):"",adminName,adminUser,adminId:admin.id,active:true,sk,logoId,createdAt:now});
+      await db.collection("companies").add({name,details,invoicing,quotes,currency,showMac,depts,machines,tpl,logoThumb:logoId?(S.coForm.thumb||""):"",adminName,adminUser,adminId:admin.id,active:true,sk,logoId,createdAt:now});
       toast(S.logoFailed?name+" added, but the logo didn't upload. Open Edit and choose it again":name+" added. The admin can sign in now");
     }else{
       const club=clubOf(old.sk);
       const newLogo=await sendLogo(club,now);
       const oldDepts=Array.isArray(old.depts)?old.depts:DEPTS.map(d=>d[1]);
-      if(newLogo||name!==old.name||details!==(old.details||"")||showMac!==(old.showMac===true)||machines!==(old.machines!==false)||depts.join("|")!==oldDepts.join("|")){const cur=await readDocC(club,"settings/company")||{};await sendDoc("settings/company",{logoId:"",logoUrl:"",brandLogos:[],...cur,name,footer:details,showMac,depts,machines,...(newLogo?{logoId:newLogo}:{})},now,club)}
+      if(newLogo||name!==old.name||details!==(old.details||"")||showMac!==(old.showMac===true)||tpl!==(old.tpl||"")||machines!==(old.machines!==false)||depts.join("|")!==oldDepts.join("|")){const cur=await readDocC(club,"settings/company")||{};await sendDoc("settings/company",{logoId:"",logoUrl:"",brandLogos:[],...cur,name,footer:details,showMac,depts,machines,tpl,...(newLogo?{logoId:newLogo}:{})},now,club)}
       if(invoicing!==!!old.invoicing||quotes!==!!old.quotes||currency!==(old.currency||"ZAR")){const cur={...INV0,...(await readDocC(club,"settings/invoicing")||{})};
         const cu=curOf(currency),chg=currency!==(cur.currency||"ZAR");await sendDoc("settings/invoicing",{...cur,enabled:invoicing,quotes,currency,...(chg?{taxName:cu.tax,vatRate:cu.rate}:{})},now,club)}
       if(pw){await publishTicket(adminUser,pw,club);LS("pwDone:"+adminUser,String(Date.now()));S.pwReqs=(S.pwReqs||[]).filter(r=>r.u!==adminUser);const cur=await readDocC(club,"settings/users");
         if(cur?.list){const list=cur.list.map(x=>x.id===old.adminId?{...x,pv:(x.pv||1)+1}:x);await sendDoc("settings/users",{list,updatedAt:now},now,club)}}
-      await db.doc("companies/"+old.id).update({name,details,invoicing,quotes,currency,showMac,depts,machines,...(newLogo?{logoId:newLogo,logoThumb:S.coForm.thumb||""}:{}),updatedAt:now});
+      await db.doc("companies/"+old.id).update({name,details,invoicing,quotes,currency,showMac,depts,machines,tpl,...(newLogo?{logoId:newLogo,logoThumb:S.coForm.thumb||""}:{}),updatedAt:now});
       toast(S.logoFailed?"Company saved, but the logo didn't upload. Check the signal and choose it again":"Company saved");
     }
     S.coForm=null;render();
@@ -1327,14 +1346,150 @@ function custAssist(fill){
   const nmEl=$("#f_customer");if(!nmEl)return;const nm=nmEl.value.trim();
   const same=S.customers.filter(c=>slug(c.name)===slug(nm));
   const sl=$("#siteList");if(sl)sl.innerHTML=same.filter(c=>c.site).map(c=>`<option value="${esc(c.site)}">`).join("");
-  const siteEl=$("#f_site");if(fill&&same.length===1&&!siteEl.value.trim()&&same[0].site)siteEl.value=same[0].site;
-  const cur=nm?S.customers.find(c=>c.id===custId(nm,siteEl.value)):null;
-  if(fill&&cur?.contact&&!$("#f_contact").value.trim())$("#f_contact").value=cur.contact;
+  const siteEl=$("#f_site");if(fill&&siteEl&&same.length===1&&!siteEl.value.trim()&&same[0].site)siteEl.value=same[0].site;
+  const cur=nm?S.customers.find(c=>c.id===custId(nm,siteEl?.value||"")):null;
+  if(fill&&cur?.contact&&$("#f_contact")&&!$("#f_contact").value.trim())$("#f_contact").value=cur.contact;
   S.formMach=cur?.machines||[];const box=$("#machBox");
   if(box)box.innerHTML=S.formMach.length?`<span class="hint">Machines logged at this site. Tap one to fill it in.</span><div class="chips wrap">${S.formMach.map((m,i)=>`<button type="button" class="chip" data-mach="${i}">${esc(machLabel(m))}</button>`).join("")}</div>`:"";
 }
 function pickMachine(i){const m=(S.formMach||[])[i];if(!m)return;$("#f_equipment").value=m.equipment||"";$("#f_model").value=m.model||"";$("#f_serial").value=m.serial||"";
   document.querySelectorAll("[data-mach]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.mach===String(i)))}
+
+/* ---------- company job card layouts ----------
+   Some companies have their own job card books. A layout set is picked for the company when the developer sets it
+   up (Companies > Job card layout); its technicians then fill in their own layout(s) and the PDF looks like their
+   book. Fields with a plain key (customer, site, work…) are the app's usual ones, so lists, customers, reports and
+   invoices keep working; keys starting "x." are kept in the card's own x section. */
+const NRB_INC=["Wheels","Utensils (whisk, beater, hook, bowl)","Shafts","Bearings","Belts & V-belts","Sprocket and chains","Electric work and any mechanical parts (motors, gear box, gears)","Scrapers / blades","Curling chain","All covers","Paint","Does the machine start","If the machine starts, does it run","Did the machine come with a plug"];
+const NRB_AFTER=["All belts checked that they are tight and aligned","Grab screws in and tight","All bolts and electrical wiring are neat","Paint job: no runs and tears","Test: 100%"];
+const NRB_FINAL=["Paint job: check for any touch-up that might be needed","All covers are neat and bolted tight","NRB stickers","Danger stickers"];
+const TPL={
+  "nrb-job":{name:"Job card",title:"JOB CARD",sections:[
+    {legend:"Job",fields:[{k:"jobNo",l:"Job no."},{k:"date",l:"Date",t:"date"}]},
+    {legend:"Customer",fields:[{k:"customer",l:"Customer",t:"cust"},{k:"site",l:"Address"},{k:"x.vat",l:"VAT no."},{k:"contact",l:"Contact no.",t:"tel"},{k:"x.email",l:"Email address",t:"email"}]},
+    {legend:"Times",fields:[{k:"timeIn",l:"1st time in",t:"time",half:1},{k:"timeOut",l:"1st time out",t:"time",half:1},{k:"x.time2In",l:"2nd time in",t:"time",half:1},{k:"x.time2Out",l:"2nd time out",t:"time",half:1},
+      {k:"x.rate",l:"A/H / W / P/H",t:"choice",opts:[["ah","After hours (A/H)"],["w","Weekday (W)"],["ph","Public holiday (P/H)"]]}]},
+    {legend:"Work",fields:[{k:"equipment",l:"Equipment"},{k:"work",l:"Work carried out",t:"area"}]},
+    {legend:"Parts",van:1,lines:{k:"x.parts",cols:[["desc","Part"],["price","Price","money"]],rows:3}},
+    {legend:"Remarks",fields:[{k:"notes",l:"Remarks",t:"area"},{k:"x.inspect",l:"Inspections done on other equipment",t:"area"}]},
+    {legend:"Motor / element readings",fields:[{k:"x.mot1",l:"Motor / element"},{k:"x.mot2",l:"Motor / element"},{k:"x.mot3",l:"Motor / element"}]},
+    {legend:"Charges",money:[{k:"x.labour",l:"Labour"},{k:"x.transport",l:"Transport"}]}],
+    sign:{legend:"Manager sign-off",name:"Manager name",hint:"Manager signs here with a finger"}},
+  "nrb-ws":{name:"Workshop in-house sheet",title:"WORKSHOP IN-HOUSE SHEET",sections:[
+    {legend:"Machine",fields:[{k:"jobNo",l:"Job no."},{k:"date",l:"Date",t:"date"},{k:"customer",l:"Customer",t:"cust"},{k:"x.broughtBy",l:"Machine brought in by"},{k:"equipment",l:"Machine"},{k:"x.inhouse",l:"Machine in-house inspection"}]},
+    {legend:"Incoming inspection",check:{k:"x.inc",items:NRB_INC},fields:[{k:"notes",l:"Notes",t:"area"}]},
+    {legend:"Spares and service",van:1,lines:{k:"x.spares",cols:[["qty","Qty","num"],["desc","Description"]],rows:4,first:[{qty:"",desc:"Workshop consumables"}]}},
+    {legend:"After assembly",check:{k:"x.after",items:NRB_AFTER}},
+    {legend:"Final check",check:{k:"x.final",items:NRB_FINAL}}],
+    sign:{legend:"Sign off",name:"Signed off by",hint:"Sign here with a finger"}},
+};
+const TPL_SETS={nrb:{name:"NRB Bakery Equipment: job card and workshop in-house sheet",tpls:["nrb-job","nrb-ws"]}};
+const coTpls=()=>(TPL_SETS[S.company.tpl]?.tpls)||[];
+const tplGet=(f,k)=>k.startsWith("x.")?(f.x||{})[k.slice(2)]:f[k];
+const tplSet=(f,k,v)=>{if(k.startsWith("x.")){f.x=f.x||{};f.x[k.slice(2)]=v}else f[k]=v};
+const tplId=k=>k.startsWith("x.")?"x_"+k.slice(2):"f_"+k;
+const CHK=[["yes","Yes"],["no","No"],["na","N/A"]];
+const num0=v=>{const n=parseFloat(String(v||"").replace(/[^\d.\-]/g,""));return isNaN(n)?0:n};
+function tplTotals(f){
+  const sp=(tplGet(f,"x.parts")||[]).reduce((a,r)=>a+num0(r.price),0)+(f.partsUsed||[]).reduce((a,u)=>a+(+u.qty||0)*(+u.price||0),0);
+  const lab=num0(tplGet(f,"x.labour")),tr=num0(tplGet(f,"x.transport")),ex=sp+lab+tr,vat=+invCfg().vatRate||0;
+  return {spares:sp,labour:lab,transport:tr,excl:ex,incl:Math.round(ex*(1+vat/100)*100)/100,vat};
+}
+function tplLines(f,L){const have=(tplGet(f,L.k)||[]).map(r=>({...r}));const rows=have.length?have:(L.first||[]).map(r=>({...r}));while(rows.length<Math.max(L.rows,(S.tplRows||{})[L.k]||0))rows.push({});return rows}
+function tplFormView(){
+  const f=S.form,T=TPL[f.tpl];
+  const fld=x=>{const v=tplGet(f,x.k)??"",id=tplId(x.k);
+    if(x.t==="area")return `<label>${esc(x.l)}<textarea id="${id}">${esc(v)}</textarea></label>`;
+    if(x.t==="choice")return `<div class="stack" style="gap:6px"><span class="lbl">${esc(x.l)}</span><div class="chips wrap">${x.opts.map(([k,l])=>`<button type="button" class="chip" data-xchoice="${esc(x.k)}|${k}" aria-pressed="${v===k}">${esc(l)}</button>`).join("")}</div></div>`;
+    if(x.t==="cust")return `<label>${esc(x.l)}<input id="${id}" list="custList" autocomplete="off" value="${esc(v)}"><datalist id="custList">${[...new Set(S.customers.map(c=>c.name))].map(n=>`<option value="${esc(n)}">`).join("")}</datalist></label>`;
+    const ty={date:"date",time:"time",tel:"tel",email:"email"}[x.t]||"text";
+    return `<label>${esc(x.l)}<input id="${id}" type="${ty}" value="${esc(v)}"${x.k==="site"?` list="siteList" autocomplete="off"`:""}>${x.k==="site"?`<datalist id="siteList"></datalist>`:""}</label>`};
+  const fields=list=>{let out="",half=[];for(const x of list){if(x.half){half.push(fld(x));if(half.length===2){out+=`<div class="grid2">${half.join("")}</div>`;half=[]}}else{if(half.length){out+=`<div class="grid2">${half.join("")}</div>`;half=[]}out+=fld(x)}}return out+(half.length?`<div class="grid2">${half.join("")}</div>`:"")};
+  const check=c=>{const v=tplGet(f,c.k)||[];return `<div class="stack" style="gap:6px">${c.items.map((it,i)=>`<div class="chkrow"><span>${esc(it)}</span><div class="chips">${CHK.map(([k,l])=>`<button type="button" class="chip" data-chk="${esc(c.k)}|${i}|${k}" aria-pressed="${v[i]===k}">${l}</button>`).join("")}</div></div>`).join("")}</div>`};
+  const lines=L=>{const rows=tplLines(f,L);return `<div class="tlines" data-lines="${esc(L.k)}" data-n="${rows.length}">
+    <div class="tlrow tlhead">${L.cols.map(([k,l,t])=>`<span class="${t?"narrow":""}">${esc(l)}</span>`).join("")}</div>
+    ${rows.map((r,i)=>`<div class="tlrow">${L.cols.map(([k,l,t])=>`<input class="${t?"narrow":""}" id="ln_${esc(L.k.replace(".","_"))}_${i}_${k}" ${t?`inputmode="decimal"`:""} value="${esc(r[k]??"")}" aria-label="${esc(l)}">`).join("")}</div>`).join("")}
+    <div><button class="btn icon-btn" type="button" data-addline="${esc(L.k)}">${ic("plus")}Add a line</button></div></div>`};
+  const tot=tplTotals(f);
+  const sec=s=>`<div class="section"><fieldset><legend>${esc(s.legend)}</legend>
+    ${s.check?check(s.check):""}${s.fields?fields(s.fields):""}${s.lines?lines(s.lines):""}
+    ${s.van?`<div id="usedBox"></div><p class="hint">Parts picked from the van come off ${f.techId&&f.techId!==meId?esc(techName(f.techId))+"'s":"your"} van stock when you save.</p>`:""}
+    ${s.money?`<div class="grid2">${s.money.map(x=>`<label>${esc(x.l)}<input id="${tplId(x.k)}" inputmode="decimal" value="${esc(tplGet(f,x.k)??"")}" placeholder="0.00"></label>`).join("")}</div>
+      <div class="tplTot" id="tplTot">${tplTotHtml(tot)}</div>`:""}
+  </fieldset></div>`;
+  return `<form id="jobForm" class="stack" novalidate>
+    <div class="formbar"><button class="btn icon-btn" id="cancelForm" type="button">Cancel</button><b>${esc(T.name)}</b><button class="btn primary icon-btn" type="submit" id="saveTop">Save</button></div>
+    ${T.sections.map(sec).join("")}
+    <div class="section"><fieldset><legend>Status</legend><input type="hidden" id="f_status" value="${esc(f.status)}"><div class="chips wrap">${Object.entries(STATUSES).map(([k,v])=>`<button type="button" class="chip" data-status="${k}" aria-pressed="${f.status===k}">${v.label}</button>`).join("")}</div></fieldset></div>
+    <div class="section"><fieldset><legend>Photos</legend>
+      <div class="row"><label class="btn filebtn">${ic("camera")}Take photo<input id="camIn" type="file" accept="image/*" capture="environment" hidden></label>
+      <label class="btn filebtn">Add from gallery<input id="galIn" type="file" accept="image/*" multiple hidden></label></div>
+      <div class="photos" id="photoGrid"></div></fieldset></div>
+    ${signSection(f,T.sign)}
+    <button class="btn primary" type="submit" id="saveBottom">Save ${esc(T.name.toLowerCase())}</button>
+  </form>`;
+}
+const tplTotHtml=t=>`<div class="row" style="justify-content:space-between"><span>Spares</span><b>${money(t.spares)}</b></div><div class="row" style="justify-content:space-between"><span>Total excl.</span><b>${money(t.excl)}</b></div><div class="row" style="justify-content:space-between"><span>Total incl.${t.vat?` (${t.vat}% VAT)`:""}</span><b>${money(t.incl)}</b></div>`;
+function readTplForm(){
+  const f=S.form,T=TPL[f.tpl];if(!T)return;
+  for(const s of T.sections){
+    for(const x of [...(s.fields||[]),...(s.money||[])]){if(x.t==="choice")continue;const el=$("#"+tplId(x.k));if(el)tplSet(f,x.k,el.value.trim())}
+    if(s.lines){const L=s.lines,box=document.querySelector(`[data-lines="${L.k}"]`),n=+(box?.dataset.n||0),rows=[];
+      for(let i=0;i<n;i++){const r={};let any=false;for(const [k] of L.cols){const v=($("#ln_"+L.k.replace(".","_")+"_"+i+"_"+k)?.value||"").trim();r[k]=v;if(v)any=true}if(any)rows.push(r)}
+      tplSet(f,L.k,rows)}
+  }
+}
+function tplRefreshTotals(){const el=$("#tplTot");if(!el||!S.form?.tpl)return;readTplForm();el.innerHTML=tplTotHtml(tplTotals(S.form))}
+/* extra details of a layout job card, under the usual ones on the job card screen */
+function tplDetail(c){
+  const T=TPL[c.tpl];if(!T)return "";const out=[];
+  for(const s of T.sections){const parts=[];
+    for(const x of s.fields||[]){if(!x.k.startsWith("x."))continue;let v=tplGet(c,x.k);if(x.t==="choice")v=(x.opts.find(o=>o[0]===v)||[])[1];if(v)parts.push(`<div class="kv"><span>${esc(x.l)}</span><b>${esc(v)}</b></div>`)}
+    if(s.check){const v=tplGet(c,s.check.k)||[];if(v.some(Boolean))parts.push(`<div class="stack" style="gap:4px">${s.check.items.map((it,i)=>`<div class="kv"><span>${esc(it)}</span><b>${esc((CHK.find(o=>o[0]===v[i])||[,"–"])[1])}</b></div>`).join("")}</div>`)}
+    if(s.lines){const rows=tplGet(c,s.lines.k)||[];if(rows.length)parts.push(`<div class="stack" style="gap:4px">${rows.map(r=>`<div class="kv"><span>${esc(s.lines.cols.filter(([k,,t])=>!t||t==="num").map(([k])=>r[k]).filter(Boolean).join(" × "))}</span><b>${s.lines.cols.some(([,,t])=>t==="money")?money(num0(r.price)):""}</b></div>`).join("")}</div>`)}
+    if(s.money){const t=tplTotals(c);parts.push(tplTotHtml(t).replace('<span>Spares</span>',`<span>Labour</span><b>${money(t.labour)}</b></div><div class="row" style="justify-content:space-between"><span>Transport</span><b>${money(t.transport)}</b></div><div class="row" style="justify-content:space-between"><span>Spares</span>`))}
+    if(parts.length)out.push(`<div class="block"><h3>${esc(s.legend)}</h3>${parts.join("")}</div>`);
+  }
+  return out.join("");
+}
+/* the PDF, laid out like the company's own book */
+async function tplPdf(c,mode,btn){
+  const T=TPL[c.tpl];const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:"mm",format:"a4"});const L=await logoData();
+  const INKc=[20,24,32],LINE=[90,96,110],HEAD=[183,199,227];
+  const grid={theme:"grid",margin:{left:12,right:12,bottom:14},styles:{lineColor:LINE,lineWidth:0.25,cellPadding:{top:0.9,bottom:0.9,left:1.6,right:1.6},valign:"middle",textColor:INKc,fontSize:8.2},headStyles:{fillColor:HEAD,textColor:INKc,fontStyle:"bold",halign:"center",fontSize:8.2}};
+  // header: logo, company details, job box
+  let x0=12;if(L.co){const im=L.co,h=26,w=Math.min(h*im.w/im.h,40);doc.addImage(im.data,"JPEG",x0,8,w,w*im.h/im.w);x0+=w+6}
+  doc.setFont("helvetica","normal");doc.setFontSize(8.5);doc.setTextColor(...INKc);coLines().slice(0,7).forEach((l,i)=>doc.text(l,Math.max(x0,52),11+i*4));
+  doc.setDrawColor(...LINE);doc.setLineWidth(0.3);doc.rect(150,8,48,30);doc.line(150,16,198,16);doc.line(150,30,198,30);
+  doc.setFontSize(9);doc.setFont("helvetica","bold");doc.text(`JOB: ${c.jobNo||""}`,152,13.5);
+  doc.setFont("helvetica","normal");doc.setFontSize(7.5);doc.text("Technician name",174,20,{align:"center"});doc.setFontSize(9.5);doc.setFont("helvetica","bold");doc.text(techName(c.techId)||"",174,26,{align:"center"});
+  doc.setFont("helvetica","normal");doc.setFontSize(9);doc.text(`Date: ${fmtDate(c.date)}`,152,35);
+  let y=44;doc.setFont("helvetica","bold");doc.setFontSize(12);doc.text(T.title,105,y,{align:"center"});y+=2;
+  const tot=tplTotals(c);
+  for(const s of T.sections){
+    if(s.fields&&!s.check){const rows=s.fields.filter(x=>!["jobNo","date"].includes(x.k)).map(x=>{let v=tplGet(c,x.k)??"";if(x.t==="choice")v=x.opts.map(([k,l])=>(v===k?"[X] ":"[  ] ")+l.replace(/ \(.*\)/,"")).join("   ");return [x.l,String(v)]});
+      if(rows.length){doc.autoTable({...grid,startY:y+1.5,head:s.check||s.legend==="Job"?undefined:[[{content:s.legend.toUpperCase(),colSpan:2}]],columnStyles:{0:{cellWidth:52,fontStyle:"bold"}},body:rows});y=doc.lastAutoTable.finalY}}
+    if(s.check){const v=tplGet(c,s.check.k)||[];doc.autoTable({...grid,startY:y+1.5,head:[[{content:s.legend.toUpperCase(),colSpan:4}],["DESCRIPTION","YES","NO","N/A"]],columnStyles:{1:{cellWidth:14,halign:"center"},2:{cellWidth:14,halign:"center"},3:{cellWidth:14,halign:"center"}},
+      body:s.check.items.map((it,i)=>[it,v[i]==="yes"?"X":"",v[i]==="no"?"X":"",v[i]==="na"?"X":""])});y=doc.lastAutoTable.finalY;
+      if(s.fields){const nt=s.fields.map(x=>tplGet(c,x.k)).filter(Boolean).join("\n");if(nt){doc.autoTable({...grid,startY:y,body:[[`Notes: ${nt}`]]});y=doc.lastAutoTable.finalY}}}
+    if(s.lines){const Lx=s.lines,rows=(tplGet(c,Lx.k)||[]).map(r=>Lx.cols.map(([k,,t])=>t==="money"?(r[k]?money(num0(r[k])):""):String(r[k]||"")));
+      for(const u of c.partsUsed||[])rows.push(Lx.cols.map(([k,,t])=>k==="desc"?[u.partNo,u.desc].filter(Boolean).join(" "):k==="qty"?String(u.qty):t==="money"?money((+u.qty||0)*(+u.price||0)):""));
+      while(rows.length<3)rows.push(Lx.cols.map(()=>""));
+      const money1=Lx.cols.findIndex(x=>x[2]==="money");if(money1>=0)rows.push([...Lx.cols.map((_,i)=>i===money1?money(tot.spares):i===money1-1?"TOTAL":"")]);
+      doc.autoTable({...grid,startY:y+1.5,head:[[{content:s.legend.toUpperCase(),colSpan:Lx.cols.length}],Lx.cols.map(([,l])=>l.toUpperCase())],columnStyles:Object.fromEntries(Lx.cols.map(([,,t],i)=>[i,t?{cellWidth:t==="money"?32:16,halign:"right"}:{}])),body:rows});y=doc.lastAutoTable.finalY}
+    if(s.money){doc.autoTable({...grid,startY:y+1.5,margin:{left:120,right:12},columnStyles:{0:{halign:"right"},1:{halign:"right",cellWidth:34,fontStyle:"bold"}},
+      body:[["Spares",money(tot.spares)],["Labour",money(tot.labour)],["Transport",money(tot.transport)],["Total excl.",money(tot.excl)],["Total incl.",money(tot.incl)]]});y=doc.lastAutoTable.finalY}
+  }
+  // sign-off
+  y+=3;if(y>270){doc.addPage();y=16}
+  doc.setFont("helvetica","normal");doc.setFontSize(9);doc.text(`${T.sign.name}: ${c.signName||""}`,12,y+5);
+  if(c.signId){try{const im=await imgData(await blobUrl(c.signId));doc.addImage(im.data,"JPEG",120,y-2,40,40*im.h/im.w)}catch(_){}}
+  doc.text("Signature:",100,y+5);
+  y+=16;const bank=(S.company.footer||"").split("\n").find(l=>/bank|absa|fnb|nedbank|standard|capitec/i.test(l));
+  if(bank){doc.setFont("helvetica","bold");doc.text("Banking details:",12,Math.min(y,285));doc.setFont("helvetica","normal");doc.text(bank,12,Math.min(y+4.5,289))}
+  const name=`${c.jobNo||"job"}.pdf`;
+  if(mode==="print")await printFile(name,doc.output("blob"));else await saveFile(name,doc.output("blob"),btn);
+}
 
 /* ---------- customer sign-off ---------- */
 function setupPad(){
@@ -1349,10 +1504,10 @@ function setupPad(){
 }
 function clearPad(){const cv=$("#signPad");if(!cv)return;cv._fit();S.form._signed=false;S.form._signCleared=true;$("#signHint").hidden=false}
 function signAgain(){$("#signOld").hidden=true;$("#signNew").hidden=false;clearPad()}
-function signSection(f){return `<div class="section"><fieldset><legend>Customer sign-off</legend>
-      <label>Customer's name<input id="f_signName" value="${esc(f.signName||"")}" placeholder="Person signing for the work"></label>
+function signSection(f,o){o=o||{};return `<div class="section"><fieldset><legend>${esc(o.legend||"Customer sign-off")}</legend>
+      <label>${esc(o.name||"Customer's name")}<input id="f_signName" value="${esc(f.signName||"")}" placeholder="Person signing for the work"></label>
       <div id="signOld" class="signbox" ${f.signId?"":"hidden"}><img ${imgSrc(f.signId)} alt="Customer signature"><div><button class="btn icon-btn" id="signAgain" type="button">Sign again</button></div></div>
-      <div id="signNew" class="stack" ${f.signId?"hidden":""}><div class="signpad"><canvas id="signPad"></canvas><span id="signHint">Customer signs here with a finger</span></div><div><button class="btn icon-btn" id="signClear" type="button">Clear</button></div></div>
+      <div id="signNew" class="stack" ${f.signId?"hidden":""}><div class="signpad"><canvas id="signPad"></canvas><span id="signHint">${esc(o.hint||"Customer signs here with a finger")}</span></div><div><button class="btn icon-btn" id="signClear" type="button">Clear</button></div></div>
     </fieldset></div>`}
 
 /* ---------- text + PDF ---------- */
@@ -1441,6 +1596,8 @@ function drawLogos(doc,L,x,y,h){ // Macadams logo, then the company's own logo, 
 }
 async function pdfJob(c,btn,mode){
   c=cardIn(c,coLang());
+  if(c?.tpl&&TPL[c.tpl]){if(!window.jspdf){toast("PDF tool didn't load. Close the app and open it again");return}btn.disabled=true;btn.textContent=mode==="print"?"Getting it ready…":"Building PDF…";
+    try{await tplPdf(c,mode,btn)}catch(err){console.error(err);toast("Couldn't build the PDF. Try again")}btn.disabled=false;btn.innerHTML=mode==="print"?`${ic("print")}Print`:`${ic("share")}Send PDF`;return}
   if(!window.jspdf){toast("PDF tool didn't load. Close the app and open it again");return}
   btn.disabled=true;btn.textContent=mode==="print"?"Getting it ready…":"Building PDF…";
   try{
@@ -2393,7 +2550,7 @@ function startData(){
     softRender();clearTimeout(trQueue.t);trQueue.t=setTimeout(trQueue,800);
   }));
   unsubs.push(db.collection("customers").onSnapshot(snap=>{S.customers=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.name).sort((a,b)=>(a.name+a.site).localeCompare(b.name+b.site));softRender()}));
-  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};setTimeout(noteAcctCompany,500);if(ONPC&&isAdmin&&!isDev&&!S._pcJoin){S._pcJoin=1;setTimeout(pcJoin,2500)}if(relayMode()){useServer(d.serverUrls||d.server||"");if(d.serverPk&&!S._srvChecked){S._srvChecked=1;setTimeout(srvRefresh,4000)}}S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac===true,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,lang:LANG_NAMES[d.lang]?d.lang:"en",server:d.server||"",serverPk:d.serverPk||"",logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};
+  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};setTimeout(noteAcctCompany,500);if(ONPC&&isAdmin&&!isDev&&!S._pcJoin){S._pcJoin=1;setTimeout(pcJoin,2500)}if(relayMode()){useServer(d.serverUrls||d.server||"");if(d.serverPk&&!S._srvChecked){S._srvChecked=1;setTimeout(srvRefresh,4000)}}S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac===true,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,tpl:TPL_SETS[d.tpl]?d.tpl:"",lang:LANG_NAMES[d.lang]?d.lang:"en",server:d.server||"",serverPk:d.serverPk||"",logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};
     $("#coName").textContent=coTitle();setLogo();softRender()}));
 }
 /* ---------- app updates (see vendor.js) ---------- */

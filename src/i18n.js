@@ -164,6 +164,10 @@ window.I18N = {
       "The machine's place in Van stock / Inventory shows who has it.": "No Stock da carrinha / Inventário vê quem tem a máquina.",
       "Server": "Servidor", "This server": "Este servidor", "Backups": "Cópias de segurança", "Back up now": "Fazer cópia agora", "Restore from a backup file": "Repor a partir de uma cópia",
       "Connect another company": "Ligar outra empresa", "New code": "Novo código", "Online": "Online", "Backup made": "Cópia feita", "Check for updates now": "Procurar actualizações agora",
+      "What are you filling in?": "O que vai preencher?", "Workshop in-house sheet": "Folha interna da oficina", "Job card layout": "Modelo da ficha", "Standard job card": "Ficha normal",
+      "Incoming inspection": "Inspecção de entrada", "Spares and service": "Peças e serviço", "After assembly": "Depois da montagem", "Final check": "Verificação final", "Remarks": "Observações",
+      "Motor / element readings": "Leituras motor / elemento", "Charges": "Custos", "Labour": "Mão de obra", "Transport": "Transporte", "Spares": "Peças", "Manager sign-off": "Assinatura do gerente", "Sign off": "Aprovação",
+      "Yes": "Sim", "No": "Não", "N/A": "N/A", "Add a line": "Adicionar linha",
       // currencies
       "Mozambican metical (MZN)": "Metical moçambicano (MZN)", "South African rand (ZAR)": "Rand sul-africano (ZAR)", "US dollar (USD)": "Dólar americano (USD)", "Euro (EUR)": "Euro (EUR)",
     },
