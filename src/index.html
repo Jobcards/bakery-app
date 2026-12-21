@@ -263,7 +263,7 @@ th{color:var(--muted);font-weight:600;font-size:.84rem;background:#F7F9FC}
 
 <header class="appbar">
   <div class="wrap bar">
-    <span class="logos"><span class="badge app" id="appBadge" hidden><img src="app-icon.png" alt="Job Cards"></span><span class="badge" id="macBadge"><img id="coLogo" src="macadams-logo.png" alt="Macadams"></span><span class="badge co" id="coBadge" hidden><img id="coLogo2" alt=""></span></span>
+    <span class="logos"><span class="badge app" id="appBadge" hidden><img src="app-icon.png" alt="Job Cards"></span><span class="badge" id="macBadge" hidden><img id="coLogo" src="macadams-logo.png" alt="Macadams"></span><span class="badge co" id="coBadge" hidden><img id="coLogo2" alt=""></span></span>
     <div class="titles"><span id="coName">Macadams International</span><h1 id="viewTitle">Job cards</h1><span id="syncState" class="sync"></span></div>
     <button class="iconbtn" id="settingsBtn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h8M18 6h2M4 12h2M12 12h8M4 18h10M20 18h0"/><circle cx="15" cy="6" r="2.5"/><circle cx="9" cy="12" r="2.5"/><circle cx="17" cy="18" r="2.5"/></svg></button>
   </div>
@@ -317,7 +317,7 @@ const MACADAMS={name:"",footer:""}; // each company's own name and details are s
 const signedOut=()=>["login","wait"].includes(S.view);
 /* Two versions of the app: Macadams (Macadams icon) and Job Cards (for other companies). The Macadams add-on tick on a company decides which one its people install. */
 const APK_LINK={macadams:"https://github.com/jobcards/bakery-app/releases/latest/download/BakeryJobCards.apk",general:"https://github.com/jobcards/bakery-app/releases/latest/download/JobCards.apk"};
-const flavorFor=co=>co&&co.showMac===false?"general":"macadams";
+const flavorFor=co=>co&&co.showMac===true?"macadams":"general";
 const appLinkText=co=>`Install the ${flavorFor(co)==="general"?"Job Cards":"Workforce"} app for ${co.name||"your company"}:\n${APK_LINK[flavorFor(co)]}\n\nOpen the link on the phone, install, then sign in with the username and password your admin gives you.`;
 const coTitle=()=>signedOut()?(window.APP_FLAVOR==="macadams"?"Workforce":"Job Cards"):isDev?"Developer":(S.company.name||"Job cards");
 const STATUSES={open:{label:"Open",cls:"s-open"},done:{label:"Completed",cls:"s-done"},follow:{label:"Follow-up needed",cls:"s-follow"},parts:{label:"Awaiting parts",cls:"s-parts"}};
@@ -451,7 +451,7 @@ function formView(){
     </fieldset></div>
     <div class="section" ${usesMachines()?"":"hidden"}><fieldset><legend>Equipment</legend>
       <div id="machBox" class="stack" style="gap:6px"></div>
-      <label>Machine type<input id="f_equipment" list="equipList" value="${esc(f.equipment)}"><datalist id="equipList">${S.company.showMac!==false?EQUIP.map(e=>`<option value="${e}">`).join(""):""}</datalist></label>
+      <label>Machine type<input id="f_equipment" list="equipList" value="${esc(f.equipment)}"><datalist id="equipList">${S.company.showMac===true?EQUIP.map(e=>`<option value="${e}">`).join(""):""}</datalist></label>
       <div class="grid2 stack-sm"><label>Make / model<input id="f_model" value="${esc(f.model)}"></label><label>Serial no.<input id="f_serial" value="${esc(f.serial)}"></label></div>
     </fieldset></div>
     <div class="section"><fieldset><legend>Work</legend>
@@ -592,6 +592,11 @@ document.addEventListener("click",e=>{
   if(t.dataset.trdl){const [f,to]=t.dataset.trdl.split("|");trDownload(f,to);return}
   if(t.dataset.showorig){S.showOrig=S.showOrig||{};S.showOrig[t.dataset.showorig]=!S.showOrig[t.dataset.showorig];render();return}
   if(t.id==="goDevReset"){S.loginMode="devreset";render();return}
+  if(t.id==="goForgot"){S.loginMode="forgot";S.loginDraft={user:normUser($("#l_user")?.value||"")};render();return}
+  if(t.dataset.acct){switchAcct(t.dataset.acct);return}
+  if(t.dataset.acctdel){saveAccts(accts().filter(a=>a.id!==t.dataset.acctdel));render();return}
+  if(t.id==="addAcct"){addAccount();return}
+  if(t.dataset.pwdone){LS("pwDone:"+t.dataset.pwdone,String(Date.now()));S.pwReqs=(S.pwReqs||[]).filter(r=>r.u!==t.dataset.pwdone);render();return}
   if(t.id==="cancelSetup"){S.loginMode=null;render();return}
   if(t.id==="signOut"){trySignOut();return}
   if(t.id==="updCheck"){checkUpdatesNow(t);return}
@@ -659,7 +664,7 @@ document.addEventListener("change",e=>{
   if(id==="logoIn"&&e.target.files[0]){uploadLogo(e.target.files[0]);e.target.value="";return}
   if(id==="r_from"||id==="r_to"||id==="r_tech"){S.rep[id.slice(2)]=e.target.value;render()}
 });
-document.addEventListener("submit",e=>{e.preventDefault();if(e.target.id==="partForm")savePart();else if(e.target.id==="jobForm")saveCard();else if(e.target.id==="setForm")saveSettings();else if(e.target.id==="loginForm")doLogin();else if(e.target.id==="devResetForm")doDevReset();else if(e.target.id==="setupForm")doSetup();else if(e.target.id==="teamForm")saveTeam();else if(e.target.id==="invForm")saveInvoice();else if(e.target.id==="coForm")saveCompany()});
+document.addEventListener("submit",e=>{e.preventDefault();if(e.target.id==="partForm")savePart();else if(e.target.id==="jobForm")saveCard();else if(e.target.id==="setForm")saveSettings();else if(e.target.id==="loginForm")doLogin();else if(e.target.id==="devResetForm")doDevReset();else if(e.target.id==="forgotForm")askNewPassword();else if(e.target.id==="setupForm")doSetup();else if(e.target.id==="teamForm")saveTeam();else if(e.target.id==="invForm")saveInvoice();else if(e.target.id==="coForm")saveCompany()});
 
 /* ---------- form ---------- */
 const FIELD_NAMES={jobType:"job type",dept:"department",partsNeeded:"parts needed",km:"km",signName:"signed by",serviceCo:"service company",jobNo:"job number",date:"date",timeIn:"time in",timeOut:"time out",customer:"customer",site:"site",contact:"contact",custRef:"order no.",equipment:"equipment",model:"model",serial:"serial",fault:"fault",work:"work done",parts:"parts",notes:"notes"};
@@ -733,14 +738,14 @@ async function saveSettings(){
   const name=$("#s_name").value.trim(),footer=$("#s_footer").value.trim();
   const lg=S.logoDraft||{id:S.company.logoId,url:S.company.logoUrl};
   const iv=readInvSettings();
-  try{if(iv)await db.doc("settings/invoicing").set({...invCfg(),...iv});const lang=$("#s_lang")?.value||coLang();await db.doc("settings/company").set({...(db.peek("settings/company")||{}),name,footer,lang,showMac:S.company.showMac!==false,logoId:lg.id||"",logoUrl:lg.url||"",brandLogos:brandDraft().map(b=>({id:b.id,url:b.url||""}))});S.logoDraft=null;S.brandDraft=null;S.setDraft=null;toast("Settings saved");S.view="list";render()}
+  try{if(iv)await db.doc("settings/invoicing").set({...invCfg(),...iv});const lang=$("#s_lang")?.value||coLang();await db.doc("settings/company").set({...(db.peek("settings/company")||{}),name,footer,lang,showMac:S.company.showMac===true,logoId:lg.id||"",logoUrl:lg.url||"",brandLogos:brandDraft().map(b=>({id:b.id,url:b.url||""}))});S.logoDraft=null;S.brandDraft=null;S.setDraft=null;toast("Settings saved");S.view="list";render()}
   catch(_){toast("Couldn't save settings. You may need edit access")}
 }
 
 function logoDraftId(){return S.logoDraft?S.logoDraft.id:S.company.logoId}
 const DEFAULT_LOGO="macadams-logo.png";
 function setLogo(){const im=$("#coLogo2"),b=$("#coBadge");if(!im)return;const id=S.company.logoId;
-  const mac=window.APP_FLAVOR==="macadams";$("#appBadge").hidden=!signedOut();$("#macBadge").hidden=signedOut()?true:(!isDev&&S.company.showMac===false);
+  const mac=window.APP_FLAVOR==="macadams";$("#appBadge").hidden=!signedOut();$("#macBadge").hidden=signedOut()||isDev||S.company.showMac!==true;
   {const im=$("#appBadge img"),want=mac?"workforce-icon.png":"app-icon.png";if(im&&!im.src.endsWith(want)){im.src=want;im.alt=mac?"Workforce":"Job Cards"}} // Macadams is an add-on per company
   if(!id||isDev||signedOut()){b.hidden=true;return}
   const u=blobSrc(id);if(u){if(im.getAttribute("src")!==u)im.src=u;b.hidden=false}
@@ -752,7 +757,7 @@ async function uploadLogo(file){
   try{const res=await assets.upload(await shrinkLogo(file));S.logoDraft={id:res.id,url:res.url};render();toast("Logo ready. Tap Save settings")}
   catch(err){toast(err?.code==="unsupported_type"?"Use a PNG or JPG file":"Logo didn't upload. Try again")}
 }
-async function logoData(){const out={mac:null,co:null};if(S.company.showMac!==false){try{out.mac=await imgData(DEFAULT_LOGO)}catch(_){}}
+async function logoData(){const out={mac:null,co:null};if(S.company.showMac===true){try{out.mac=await imgData(DEFAULT_LOGO)}catch(_){}}
   const id=S.company.logoId;if(id){try{out.co=await imgData(await blobUrl(id))}catch(_){}}return out}
 /* ---------- van stock ---------- */
 const vanSubs={};
@@ -1178,7 +1183,7 @@ function devView(){
       <label class="check"><input type="checkbox" id="c_machines" ${c.machines===false?"":"checked"}><span>Works on machines (job cards ask for machine, model and serial number)</span></label>
     </fieldset></div>
     <div class="section"><fieldset><legend>Macadams add-on</legend>
-      <label class="check"><input type="checkbox" id="c_mac" ${c.showMac===false||(add&&!S.coForm.macDefault)?"":"checked"}><span>Macadams service provider: Macadams logo, "Authorised service provider for MACADAMS INTERNATIONAL" on job cards, and the Macadams machine list</span></label>
+      <label class="check"><input type="checkbox" id="c_mac" ${c.showMac===true||(add&&S.coForm.macDefault)?"checked":""}><span>Macadams service provider: Macadams logo, "Authorised service provider for MACADAMS INTERNATIONAL" on job cards, and the Macadams machine list</span></label>
     </fieldset></div>
     <div class="section"><fieldset><legend>Quotes, invoices and currency</legend>
       <label>Currency<select id="c_cur">${curOptions(c.currency||"ZAR")}</select></label>
@@ -1193,8 +1198,8 @@ function devView(){
     </fieldset></div>
     ${add?"":`<div><button class="btn${c.active===false?"":" danger"}" id="coToggle" type="button">${c.active===false?"Switch this company back on":"Switch this company off"}</button></div>`}</form>`}
   const list=[...S.companies].sort((a,b)=>(a.name||"").localeCompare(b.name||""));
-  return `<div class="stack"><div class="row" style="justify-content:space-between;align-items:center"><span class="hint">${list.length} compan${list.length===1?"y":"ies"}</span><button class="btn primary" id="addCo" type="button">${ic("plus")}Add company</button></div>
-    ${list.length?list.map(c=>`<div class="member${c.active===false?" off":""}"><div class="who">${c.logoThumb?`<img class="cothumb" src="${esc(c.logoThumb)}" alt="">`:""}<b>${esc(c.name)}</b><span>Admin: ${esc(c.adminName)} (${esc(c.adminUser)})</span><span>${c.showMac===false?"Own logo only":"With the Macadams logo"}, ${c.currency||"ZAR"}, ${[c.quotes&&"quotes",c.invoicing&&"invoices"].filter(Boolean).join(" and ")||"no quotes or invoices"}</span></div>
+  return `<div class="stack">${pwReqBanner()}<div class="row" style="justify-content:space-between;align-items:center"><span class="hint">${list.length} compan${list.length===1?"y":"ies"}</span><button class="btn primary" id="addCo" type="button">${ic("plus")}Add company</button></div>
+    ${list.length?list.map(c=>`<div class="member${c.active===false?" off":""}"><div class="who">${c.logoThumb?`<img class="cothumb" src="${esc(c.logoThumb)}" alt="">`:""}<b>${esc(c.name)}</b><span>Admin: ${esc(c.adminName)} (${esc(c.adminUser)})</span><span>${c.showMac===true?"With the Macadams logo":"Own logo only"}, ${c.currency||"ZAR"}, ${[c.quotes&&"quotes",c.invoicing&&"invoices"].filter(Boolean).join(" and ")||"no quotes or invoices"}</span></div>
       ${c.active===false?`<span class="pill s-open">Switched off</span>`:`<span class="pill s-done">Active</span>`}<div class="row"><button class="btn icon-btn" type="button" data-editco="${esc(c.id)}">${ic("edit")}Edit</button><button class="btn icon-btn" type="button" data-shareco="${esc(c.id)}">${ic("share")}App link</button><button class="btn icon-btn" type="button" data-bbco="${esc(c.id)}">Black box</button>${S.coOff===c.id?`<span class="hint" style="align-self:center">Switch ${esc(c.name)} off?</span><button class="btn icon-btn danger" type="button" data-cooffyes="${esc(c.id)}">Switch off</button><button class="btn icon-btn" type="button" data-cooffno="1">Keep on</button>`:c.active===false?`<button class="btn icon-btn" type="button" data-coon="${esc(c.id)}">Switch on</button>`:`<button class="btn icon-btn danger" type="button" data-cooff="${esc(c.id)}">Switch off</button>`}</div></div>`).join("")
     :`<div class="empty"><h2>No companies yet</h2><p>Add each company with its details and an admin login. Each company only ever sees its own job cards.</p></div>`}</div>`;
 }
@@ -1235,10 +1240,10 @@ async function saveCompany(){
       const club=clubOf(old.sk);
       const newLogo=await sendLogo(club,now);
       const oldDepts=Array.isArray(old.depts)?old.depts:DEPTS.map(d=>d[1]);
-      if(newLogo||name!==old.name||details!==(old.details||"")||showMac!==(old.showMac!==false)||machines!==(old.machines!==false)||depts.join("|")!==oldDepts.join("|")){const cur=await readDocC(club,"settings/company")||{};await sendDoc("settings/company",{logoId:"",logoUrl:"",brandLogos:[],...cur,name,footer:details,showMac,depts,machines,...(newLogo?{logoId:newLogo}:{})},now,club)}
+      if(newLogo||name!==old.name||details!==(old.details||"")||showMac!==(old.showMac===true)||machines!==(old.machines!==false)||depts.join("|")!==oldDepts.join("|")){const cur=await readDocC(club,"settings/company")||{};await sendDoc("settings/company",{logoId:"",logoUrl:"",brandLogos:[],...cur,name,footer:details,showMac,depts,machines,...(newLogo?{logoId:newLogo}:{})},now,club)}
       if(invoicing!==!!old.invoicing||quotes!==!!old.quotes||currency!==(old.currency||"ZAR")){const cur={...INV0,...(await readDocC(club,"settings/invoicing")||{})};
         const cu=curOf(currency),chg=currency!==(cur.currency||"ZAR");await sendDoc("settings/invoicing",{...cur,enabled:invoicing,quotes,currency,...(chg?{taxName:cu.tax,vatRate:cu.rate}:{})},now,club)}
-      if(pw){await publishTicket(adminUser,pw,club);const cur=await readDocC(club,"settings/users");
+      if(pw){await publishTicket(adminUser,pw,club);LS("pwDone:"+adminUser,String(Date.now()));S.pwReqs=(S.pwReqs||[]).filter(r=>r.u!==adminUser);const cur=await readDocC(club,"settings/users");
         if(cur?.list){const list=cur.list.map(x=>x.id===old.adminId?{...x,pv:(x.pv||1)+1}:x);await sendDoc("settings/users",{list,updatedAt:now},now,club)}}
       await db.doc("companies/"+old.id).update({name,details,invoicing,quotes,currency,showMac,depts,machines,...(newLogo?{logoId:newLogo,logoThumb:S.coForm.thumb||""}:{}),updatedAt:now});
       toast(S.logoFailed?"Company saved, but the logo didn't upload. Check the signal and choose it again":"Company saved");
@@ -1451,7 +1456,7 @@ async function pdfJob(c,btn,mode){
     doc.setFont("helvetica","normal");doc.setFontSize(8.5);doc.setTextColor(...INK);
     const cl=coLines().slice(0,5);cl.forEach((l,i)=>doc.text(l,196,32+i*3.9,{align:"right"}));
     let y=Math.max(40,32+cl.length*3.9+2);
-    if(S.company.showMac!==false){doc.setFontSize(10);doc.setTextColor(...INK);doc.text("Authorised service provider for MACADAMS INTERNATIONAL",105,y,{align:"center"})}y+=3;
+    if(S.company.showMac===true){doc.setFontSize(10);doc.setTextColor(...INK);doc.text("Authorised service provider for MACADAMS INTERNATIONAL",105,y,{align:"center"})}y+=3;
     // store, job type, order and department
     const types=listOf(c.jobType),tick=k=>types.includes(k)?"X":"";
     const dept=labelsOf(c.dept,DEPTS).join(" / ");
@@ -1935,6 +1940,15 @@ function loginView(){
   const srv=useSrv?`<label>Server address<input id="l_server" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc((S.loginDraft?.server??SY.url).replace(/^http:\/\//,""))}" placeholder="e.g. 192.168.1.20:8080"></label>`:"";
   const alt=SY.sameOrigin||!useSrv?"":`<button class="linkbtn" type="button" id="toggleSrv">Sync phone to phone, without a server</button>`; // the old kind of server is retired: companies now use Settings > Company server
   const direct=!SY.sameOrigin&&!useSrv;
+  if(S.loginMode==="forgot")return `<form id="forgotForm" class="stack" novalidate>
+    <div class="welcome"><h2>Forgot your password?</h2><p>Your admin gets a message on their phone and sets a new password for you. They then tell you what it is.</p></div>
+    <div class="section"><fieldset><legend>Your login</legend>
+      <label>Username<input id="fp_user" autocapitalize="none" autocomplete="username" spellcheck="false" value="${esc(S.loginDraft?.user||"")}"></label>
+    </fieldset></div>
+    <button class="btn primary" type="submit" id="fpBtn">Ask for a new password</button>
+    <button class="btn" type="button" id="cancelSetup">Back to sign in</button></form>`;
+  if(S.loginMode==="fpsent")return `<div class="stack"><div class="welcome"><h2>Asked</h2><p>Your admin has been asked to set a new password for <b>${esc(S.loginDraft?.user||"")}</b>. When they give it to you, sign in with it.</p></div>
+    <button class="btn primary" type="button" id="cancelSetup">Back to sign in</button></div>`;
   if(S.loginMode==="devreset")return `<form id="devResetForm" class="stack" novalidate>
     <div class="welcome"><h2>New developer password</h2><p>Your companies on this phone move to the new password. Their logins, technicians and job cards don't change.</p></div>
     <div class="section"><fieldset><legend>Developer</legend>
@@ -1952,8 +1966,10 @@ function loginView(){
     </fieldset></div>
     <button class="btn primary" type="submit" id="setupBtn">Create admin account</button>
     <button class="btn" type="button" id="cancelSetup">Back to sign in</button></form>`;
+  const saved=direct?acctList(true):"";
   return `<form id="loginForm" class="stack" novalidate>
     <div class="welcome"><h2>Job cards</h2><p>Sign in with the username and password your admin gave you.</p></div>
+    ${saved?`<div class="section"><fieldset><legend>On this phone</legend>${saved}</fieldset></div>`:""}
     <div class="section"><fieldset><legend>Sign in</legend>
       ${srv}
       <label>Username<input id="l_user" autocapitalize="none" autocomplete="username" spellcheck="false" value="${esc(S.loginDraft?.user||"")}"></label>
@@ -1961,10 +1977,58 @@ function loginView(){
     </fieldset></div>
     <button class="btn primary" type="submit" id="loginBtn">Sign in</button>
     <label class="lang-login">App language${langSelect("langSelLogin",LANG)}</label>
+    ${direct?`<button class="linkbtn" type="button" id="goForgot">Forgot your password?</button>`:""}
     ${direct&&devOnPhone()?`<button class="linkbtn" type="button" id="goDevReset">Forgot the developer password?</button>`:""}
     ${direct?"":S.needSetup?`<button class="btn" type="button" id="goSetup">Set up the admin account</button><p class="hint">No admin has been set up on this server yet.</p>`:""}
     ${alt}</form>`;
 }
+/* ---------- several accounts on one phone ----------
+   Every sign-in is kept on this phone, so switching between them (developer, a company admin, a technician) is one tap.
+   Switching re-downloads that account's job cards; a phone with job cards not yet synced has to sync first. */
+const accts=()=>{try{return JSON.parse(LS("accounts")||"[]")}catch(_){return []}};
+const saveAccts=l=>LS("accounts",JSON.stringify(l.slice(0,12)));
+const acctId=(u,pk)=>u.id+"|"+(pk||"").slice(0,16);
+function rememberAcct(token,user){if(!relayMode()||!CLUB)return;const id=acctId(user,CLUB.pk),l=accts().filter(a=>a.id!==id);
+  l.unshift({id,token,user,sk:CLUB.sk,co:user.role==="dev"?"Developer":(accts().find(a=>a.id===id)?.co||""),at:Date.now()});saveAccts(l)}
+function noteAcctCompany(){if(!profile||!CLUB||isDev||!S.company.name)return;const id=acctId(profile,CLUB.pk),l=accts(),a=l.find(x=>x.id===id);if(a&&a.co!==S.company.name){a.co=S.company.name;saveAccts(l)}}
+async function switchAcct(id){
+  const a=accts().find(x=>x.id===id);if(!a)return;
+  if(profile&&CLUB&&acctId(profile,CLUB.pk)===id){S.view=isDev?"dev":"list";render();return}
+  if(pendingCount()){await syncNow();if(pendingCount()){toast("Job cards on this phone haven't synced yet. Get online and let it sync first");return}}
+  toast(`Switching to ${a.user.name||a.user.username}…`);
+  if(profile&&!isDev){bb("out","",profile.username||"");await Promise.race([flushBB(),new Promise(r=>setTimeout(r,3000))])}
+  stopData();relayOff();const prevClub=CLUB?.sk||null;
+  try{setClub(a.sk);if(a.user.role==="dev")LS("devPk",CLUB.pk);await enter(a.token,a.user)}
+  catch(err){if(prevClub)setClub(prevClub);toast(errMsg(err,"Couldn't switch. Try again"));if(profile)openApp(profile)}
+}
+function acctList(here){
+  const cur=profile&&CLUB?acctId(profile,CLUB.pk):"",l=accts().filter(a=>a.id!==cur);if(!l.length)return "";
+  return `<div class="stack" style="gap:8px">${l.map(a=>`<div class="member"><div class="who"><b>${esc(a.user.name||a.user.username)}</b><span>${esc(a.co||"")}${a.co?" · ":""}${a.user.role==="dev"?"Developer":a.user.role==="admin"?"Admin":"Technician"} · ${esc(a.user.username)}</span></div>
+    <div class="row"><button class="btn primary icon-btn" type="button" data-acct="${esc(a.id)}">${here?"Sign in":"Switch"}</button><button class="btn icon-btn" type="button" data-acctdel="${esc(a.id)}" aria-label="Remove from this phone">Remove</button></div></div>`).join("")}</div>`;
+}
+/* ---------- forgotten passwords ----------
+   A technician (or company admin) who forgot their password asks for a new one from the sign-in screen. The request
+   goes out through the relays, found only by a code made from the username; their admin (or, for a company admin, the
+   developer) sees it and sets a new password. */
+const PWREQ_T="mjc-pwreq",pwHash=u=>NT.bytesToHex(NT.sha256(new TextEncoder().encode("mjc-pwreq|"+String(u).toLowerCase()))).slice(0,40);
+async function askNewPassword(){
+  const un=normUser($("#fp_user").value);if(!un){toast("Type your username");return}
+  if(un===BASE.username){toast("The developer uses \"Forgot the developer password\" on their own phone");return}
+  const b=$("#fpBtn");b.disabled=true;b.textContent="Sending…";
+  try{const sk=NT.generateSecretKey();await publish(NT.finalizeEvent({kind:REC_KIND,created_at:Math.floor(Date.now()/1000),tags:[["d","pwreq|"+pwHash(un)],["t",PWREQ_T],["u",pwHash(un)]],content:JSON.stringify({at:Date.now(),model:phoneModel()})},sk));
+    S.loginMode="fpsent";S.loginDraft={user:un};render()}
+  catch(_){toast("Couldn't send it. Check your signal and try again");b.disabled=false;b.textContent="Ask for a new password"}
+}
+async function loadPwRequests(){ // admin: their technicians; developer: the company admins
+  if(!hasNT()||!profile)return;const who=isDev?S.companies.filter(c=>c.adminUser).map(c=>({u:c.adminUser,name:`${c.name}: ${c.adminName||c.adminUser}`,co:c.id})):isAdmin?(S.team||[]).filter(t=>t.role!=="admin").map(t=>({u:t.username,name:t.name,id:t.id})):[];
+  if(!who.length)return;const by={};for(const w of who)by[pwHash(w.u)]=w;
+  try{const evs=await rpool().querySync(RELAYS,{kinds:[REC_KIND],"#t":[PWREQ_T],"#u":Object.keys(by),since:Math.floor(Date.now()/1000)-14*86400},{maxWait:8000});
+    const out={};for(const e of evs){const h=(e.tags.find(t=>t[0]==="u")||[])[1],w=by[h];if(!w)continue;const done=+LS("pwDone:"+w.u)||0;if(e.created_at*1000<=done)continue;if(!out[w.u]||out[w.u].at<e.created_at)out[w.u]={...w,at:e.created_at}}
+    const was=new Set((S.pwReqs||[]).map(r=>r.u));S.pwReqs=Object.values(out);softRender();
+    const fresh=S.pwReqs.filter(r=>!was.has(r.u));if(fresh.length)toast(`${fresh.map(r=>r.name).join(", ")} forgot ${fresh.length===1?"their password":"their passwords"}. See ${isDev?"Companies":"Team"}`)}catch(_){}
+}
+const pwReqBanner=()=>(S.pwReqs||[]).length?`<div class="stack" style="gap:8px">${S.pwReqs.map(r=>`<div class="member"><div class="who"><b>${esc(r.name)}</b><span>Forgot their password and asked for a new one (${esc(new Date(r.at*1000).toLocaleString())})</span></div>
+  <div class="row"><button class="btn primary icon-btn" type="button" ${isDev?`data-editco="${esc(r.co)}"`:`data-resetpw="${esc(r.id)}"`}>Set a new password</button><button class="btn icon-btn" type="button" data-pwdone="${esc(r.u)}">Dismiss</button></div></div>`).join("")}</div>`:"";
 /* Forgotten developer password: the phone the developer uses still holds the companies (and the old key).
    A new password makes a new developer space and the companies are copied into it. Only works on that phone. */
 function devCompaniesHere(){return [...db.entries()].filter(([p,d])=>p.startsWith("companies/")&&d&&d.sk)}
@@ -2035,7 +2099,7 @@ async function enter(token,user){
     for(const m of moved)if(m.data)dirty[m.path]=Date.now();
     saveDirty();LS("cursor","0");RM={};saveRM();
   }
-  SY.token=token;LS("token",token);LS("profile",JSON.stringify(user));LS("lastUser",user.id);LS("lastName",user.name||"");LS("server",SY.url);
+  SY.token=token;LS("token",token);LS("profile",JSON.stringify(user));LS("lastUser",user.id);LS("lastName",user.name||"");LS("server",SY.url);rememberAcct(token,user);
   openApp(user);
   if(!isDev){bb("in","",user.username);if(RL.loginUsers){sendFailedLogins(RL.loginUsers);RL.loginUsers=null}}
 }
@@ -2048,12 +2112,18 @@ function openApp(user){
 async function trySignOut(){
   if(pendingCount()){await syncNow();if(pendingCount()){toast("Job cards on this phone haven't synced yet. Get online and let it sync before signing out");return}}
   if(!isDev){bb("out","",profile?.username||"");await Promise.race([flushBB(),new Promise(r=>setTimeout(r,4000))])}
+  if(profile&&CLUB)saveAccts(accts().filter(a=>a.id!==acctId(profile,CLUB.pk)));
   api("/api/logout",{}).catch(()=>{});forceSignOut();
+}
+async function addAccount(){ // keep this account on the phone and go to the sign-in screen for another one
+  if(pendingCount()){await syncNow();if(pendingCount()){toast("Job cards on this phone haven't synced yet. Get online and let it sync first");return}}
+  if(profile&&!isDev){bb("out","",profile.username||"");await Promise.race([flushBB(),new Promise(r=>setTimeout(r,3000))])}
+  forceSignOut();
 }
 
 /* ---------- technicians (admin) ---------- */
 function setTeam(list){S.team=list||[];for(const t of S.team)if(t.id&&t.name)S.names[t.id]=t.name;S.techs=[meId,...S.team.map(t=>t.id).filter(x=>x&&x!==meId)]}
-async function loadTeam(){try{const r=await api("/api/users");setTeam(r.users);LS("team",JSON.stringify(r.users));softRender()}catch(err){if(S.view==="team"&&!err.offline)toast(errMsg(err,"Couldn't load the technicians"))}}
+async function loadTeam(){try{const r=await api("/api/users");setTeam(r.users);LS("team",JSON.stringify(r.users));softRender();setTimeout(loadPwRequests,1500)}catch(err){if(S.view==="team"&&!err.offline)toast(errMsg(err,"Couldn't load the technicians"))}}
 function teamView(){
   const techs=(S.team||[]).filter(t=>t.role!=="admin").sort((a,b)=>(a.name||"").localeCompare(b.name||""));
   const f=S.teamForm;
@@ -2070,7 +2140,7 @@ function teamView(){
     <div class="who"><b>${esc(t.name)}</b><span>Username: ${esc(t.username)}</span><span>${n} job card${n===1?"":"s"}</span></div>
     ${off?`<span class="pill s-open">Switched off</span>`:`<span class="pill s-done">Active</span>`}
     <div class="row"><button class="btn icon-btn" type="button" data-resetpw="${esc(t.id)}">New password</button><button class="btn icon-btn${off?"":" danger"}" type="button" data-toggle="${esc(t.id)}">${off?"Switch on":"Switch off"}</button></div></div>`}).join("");
-  return `<div class="stack"><div class="row" style="justify-content:space-between;align-items:center"><span class="hint">${techs.length} technician${techs.length===1?"":"s"}</span><button class="btn primary" id="addTech" type="button">${ic("plus")}Add technician</button></div>
+  return `<div class="stack">${pwReqBanner()}<div class="row" style="justify-content:space-between;align-items:center"><span class="hint">${techs.length} technician${techs.length===1?"":"s"}</span><button class="btn primary" id="addTech" type="button">${ic("plus")}Add technician</button></div>
     ${rows||`<div class="empty"><h2>No technicians yet</h2><p>Add each technician and give them their username and password. Their job cards come to you when their phone syncs.</p></div>`}</div>`;
 }
 async function saveTeam(){
@@ -2081,7 +2151,7 @@ async function saveTeam(){
   const b=$("#teamSave");b.disabled=true;
   try{
     if(f.mode==="add"){await api("/api/users",{name,username:un,password:pw});toast("Login created for "+name)}
-    else{await api("/api/users/"+encodeURIComponent(f.id),{password:pw});toast("New password set for "+name)}
+    else{await api("/api/users/"+encodeURIComponent(f.id),{password:pw});toast("New password set for "+name);if(f.username){LS("pwDone:"+f.username,String(Date.now()));S.pwReqs=(S.pwReqs||[]).filter(r=>r.u!==f.username)}}
     S.teamForm=null;render();await loadTeam();
   }catch(err){toast(errMsg(err,"Couldn't save. Try again"));const x=$("#teamSave");if(x)x.disabled=false}
 }
@@ -2092,7 +2162,8 @@ async function toggleTech(id){
 }
 function accountSection(){
   const n=pendingCount();
-  return `<div class="section"><fieldset><legend>Signed in</legend>
+  return `${relayMode()?`<div class="section"><fieldset><legend>Switch account</legend>${acctList(false)||`<p class="hint">Sign in with another login (for example the developer, another company, or a technician) and switch between them here.</p>`}
+      <button class="btn icon-btn" type="button" id="addAcct">${ic("plus")}Add another account</button></fieldset></div>`:""}<div class="section"><fieldset><legend>Signed in</legend>
       <label>App language${langSelect("langSel",LANG)}</label>
       <dl class="kv"><dt>Name</dt><dd>${esc(S.myName)}</dd><dt>Username</dt><dd>${esc(profile?.username||"")}</dd><dt>Role</dt><dd>${isDev?"Developer":isAdmin?"Company admin":"Technician"}</dd><dt>Syncs</dt><dd>${relayMode()?"Phone to phone, no server":"To "+esc(SY.url.replace(/^https?:\/\//,""))}</dd><dt>App version</dt><dd id="appVer">1.0.${esc(String(window.APP_BUILD||0))}</dd><dt>Waiting to sync</dt><dd>${n?n+" change"+(n===1?"":"s"):"Nothing"}</dd></dl>
       <p class="hint">${isDev?"You add companies and their admin logins. Each company only sees its own job cards.":isAdmin?"You see every technician's job cards in your company.":"Your job cards are saved on this phone and go to the admin when the phone is online."}</p>
@@ -2280,7 +2351,7 @@ async function linkToDev(){
   const co=db.peek("settings/company")||{},inv=db.peek("settings/invoicing")||{},users=(db.peek("settings/users")||{}).list||[],acc=db.peek("settings/account")||{};
   if(!co.name)return; // company details not on this phone yet: try again later
   const adm=users.find(u=>u.role==="admin")||{};
-  const rec={name:co.name,details:co.footer||"",showMac:co.showMac!==false,depts:Array.isArray(co.depts)?co.depts:null,machines:co.machines!==false,logoId:co.logoId||"",
+  const rec={name:co.name,details:co.footer||"",showMac:co.showMac===true,depts:Array.isArray(co.depts)?co.depts:null,machines:co.machines!==false,logoId:co.logoId||"",
     currency:inv.currency||"ZAR",invoicing:!!inv.enabled,quotes:!!inv.quotes,adminName:adm.name||"",adminUser:adm.username||"",adminId:adm.id||"",active:acc.active!==false,sk:CLUB.sk,at:Date.now()};
   const sig=JSON.stringify([rec.name,rec.adminUser,rec.active]);
   for(const dpk of DEV_PKS){const flag="devLink:"+dpk.slice(0,16)+":"+CLUB.pk.slice(0,16);if(LS(flag)===sig)continue;
@@ -2307,7 +2378,7 @@ function stopData(){
   S.company={name:"",footer:"",logoId:"",logoUrl:"",brandLogos:[]};S.cards=[];S.customers=[];S.invoices=[];S.quotes=[];S.invCfg=null;S.companies=[];S.coForm=null;S.invForm=null;S.pick=null;S.vans={};S.techs=[];S.team=[];S.loaded=false;S.error=null;S.form=null;S.partForm=null;S.teamForm=null;S.detailId=null;
 }
 function startData(){
-  if(isDev){unsubs.push(db.collection("companies").onSnapshot(snap=>{S.companies=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.sk);softRender()}));setTimeout(pullLinks,1500);return}
+  if(isDev){unsubs.push(db.collection("companies").onSnapshot(snap=>{S.companies=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.sk);softRender()}));setTimeout(pullLinks,1500);setTimeout(loadPwRequests,4000);return}
   setTimeout(linkToDev,4000);setTimeout(linkToDev,30000);
   watchLogin();
   unsubs.push(db.doc("settings/account").onSnapshot(s=>{if(profile&&s.exists&&s.data().active===false)forceSignOut("This company's access is switched off. Speak to Macadams")}));
@@ -2322,7 +2393,7 @@ function startData(){
     softRender();clearTimeout(trQueue.t);trQueue.t=setTimeout(trQueue,800);
   }));
   unsubs.push(db.collection("customers").onSnapshot(snap=>{S.customers=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.name).sort((a,b)=>(a.name+a.site).localeCompare(b.name+b.site));softRender()}));
-  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};if(ONPC&&isAdmin&&!isDev&&!S._pcJoin){S._pcJoin=1;setTimeout(pcJoin,2500)}if(relayMode()){useServer(d.serverUrls||d.server||"");if(d.serverPk&&!S._srvChecked){S._srvChecked=1;setTimeout(srvRefresh,4000)}}S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac!==false,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,lang:LANG_NAMES[d.lang]?d.lang:"en",server:d.server||"",serverPk:d.serverPk||"",logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};
+  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};setTimeout(noteAcctCompany,500);if(ONPC&&isAdmin&&!isDev&&!S._pcJoin){S._pcJoin=1;setTimeout(pcJoin,2500)}if(relayMode()){useServer(d.serverUrls||d.server||"");if(d.serverPk&&!S._srvChecked){S._srvChecked=1;setTimeout(srvRefresh,4000)}}S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac===true,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,lang:LANG_NAMES[d.lang]?d.lang:"en",server:d.server||"",serverPk:d.serverPk||"",logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};
     $("#coName").textContent=coTitle();setLogo();softRender()}));
 }
 /* ---------- app updates (see vendor.js) ---------- */
