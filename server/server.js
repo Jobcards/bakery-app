@@ -1,189 +1,308 @@
-// Macadams Job Cards server.
-// One program: keeps the job cards, the logins and the photos, and serves the admin website.
-// No other software or outside service is needed. Run:  node server.js
-// Data is kept in the "data" folder next to this file. Back that folder up.
+// Job Cards company server.
+// One program, nothing else to install except Node.js. Run:  node server.js   (or double-click "Start Server.bat")
+//
+// What it does:
+//  - Phones of the companies paired with this server sync through it (it speaks the same language as the
+//    phone-to-phone relays the app already uses). It only accepts data from paired companies: other people's phones
+//    can't use it, and companies on other servers never mix with this one.
+//  - It keeps a full copy of each paired company's data, also pulling in anything the phones sent through the public
+//    relays, so nothing is lost if a phone is lost or a public relay forgets.
+//  - The data is end-to-end encrypted by the phones. This server stores it but can't read it.
+//  - Backups: one every night, kept 30 days, plus "Back up now". A backup file can be copied anywhere (USB, Google
+//    Drive) and put back with "Restore".
+//  - The admin page is at http://localhost:8080 on this PC. The app itself is at http://localhost:8080/app/
+// Everything is kept in the "data" folder next to this file.
 "use strict";
-const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto"), os = require("os");
+const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto"), os = require("os"), zlib = require("zlib");
+const { verifyEvent } = require("./nostr.js");
 
 const PORT = +process.env.PORT || 8080;
 const DATA = process.env.DATA_DIR || path.join(__dirname, "data");
 const PUB = process.env.PUBLIC_DIR || path.join(__dirname, "public");
-const DB_FILE = path.join(DATA, "db.json"), BLOBS = path.join(DATA, "photos");
-fs.mkdirSync(BLOBS, { recursive: true });
+const EVD = path.join(DATA, "events"), BAK = path.join(DATA, "backups"), CFG = path.join(DATA, "config.json");
+const MIRROR = (process.env.MIRROR_RELAYS ?? "wss://nos.lol,wss://relay.damus.io,wss://relay.primal.net,wss://offchain.pub").split(",").map(s => s.trim()).filter(Boolean);
+const KEEP_BACKUPS = 30, KIND = 30078, APP_TAGS = ["mjc1", "mjc1f", "mjc-log", "mjc-link", "mjc-login"];
+fs.mkdirSync(EVD, { recursive: true }); fs.mkdirSync(BAK, { recursive: true });
 
-// ---------- store ----------
-let st = { seq: 0, users: [], sessions: {}, docs: {} };
-if (fs.existsSync(DB_FILE)) st = { ...st, ...JSON.parse(fs.readFileSync(DB_FILE, "utf8")) };
-let saveTimer = null;
-function saveNow() { clearTimeout(saveTimer); saveTimer = null; const tmp = DB_FILE + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(st)); fs.renameSync(tmp, DB_FILE); }
-function save() { if (!saveTimer) saveTimer = setTimeout(saveNow, 250); }
-for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { if (saveTimer) saveNow(); process.exit(0); });
+// ---------- settings: paired companies, admin password, pairing code ----------
+let cfg = { companies: [], admin: null, sessions: {} };
+try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(CFG, "utf8")) }; } catch (_) {}
+const saveCfg = () => { const t = CFG + ".tmp"; fs.writeFileSync(t, JSON.stringify(cfg, null, 1)); fs.renameSync(t, CFG); };
+let pairCode = newCode(), pairAt = Date.now();
+function newCode() { return String(crypto.randomInt(0, 1e6)).padStart(6, "0"); }
+const allowed = pk => cfg.companies.some(c => c.pk === pk && c.active !== false);
+const log = (...a) => console.log(new Date().toLocaleString(), "-", ...a);
 
-// ---------- logins ----------
-const normUser = v => String(v || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
-const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString("hex");
-const pub = u => ({ id: u.id, name: u.name, username: u.username, role: u.role, active: u.active !== false, blk: u.blk || 0 });
-const hasAdmin = () => st.users.some(u => u.role === "admin");
-function addUser(name, username, password, role) {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const u = { id: "u" + crypto.randomBytes(8).toString("hex"), name, username, role, active: true, blk: st.users.length, salt, hash: hashPw(password, salt), createdAt: Date.now() };
-  st.users.push(u); save(); return u;
+// ---------- event store: the latest copy of each record, one file each ----------
+const keyOf = e => (e.kind >= 30000 && e.kind < 40000) ? `${e.pubkey}:${e.kind}:${(e.tags.find(t => t[0] === "d") || [])[1] || ""}` : e.id;
+const fileOf = k => { const h = crypto.createHash("sha1").update(k).digest("hex"); return path.join(EVD, h.slice(0, 2), h + ".json"); };
+const idx = new Map(); // key -> {id, pubkey, kind, created_at, t:[...], d, p:[...]}
+const meta = e => ({ id: e.id, pubkey: e.pubkey, kind: e.kind, created_at: e.created_at, tags: e.tags.filter(t => ["t", "d", "p"].includes(t[0])).map(t => [t[0], t[1]]) });
+for (const dir of fs.readdirSync(EVD)) {
+  const full = path.join(EVD, dir); if (!fs.statSync(full).isDirectory()) continue;
+  for (const f of fs.readdirSync(full)) { try { const e = JSON.parse(fs.readFileSync(path.join(full, f), "utf8")); idx.set(keyOf(e), meta(e)); } catch (_) {} }
 }
-function newSession(u) { const token = crypto.randomBytes(32).toString("hex"); st.sessions[token] = { uid: u.id, at: Date.now() }; save(); return token; }
-function dropSessions(uid) { for (const [t, s] of Object.entries(st.sessions)) if (s.uid === uid) delete st.sessions[t]; }
-const fails = new Map(); // username -> {n, until}
-function whoIs(req) {
-  const m = /^Bearer (.+)$/.exec(req.headers.authorization || ""); if (!m) return { code: 401 };
-  const s = st.sessions[m[1]]; if (!s) return { code: 401 };
-  const u = st.users.find(x => x.id === s.uid); if (!u) return { code: 401 };
-  if (u.active === false) return { code: 403 };
-  return { user: u, token: m[1] };
+const subs = new Set(); // live connections
+function store(e, from) { // returns [stored?, message]
+  if (!e || typeof e !== "object" || typeof e.id !== "string" || !Array.isArray(e.tags)) return [false, "invalid: bad event"];
+  if (!allowed(e.pubkey)) return [false, "blocked: this company isn't on this server"];
+  if (JSON.stringify(e).length > 400000) return [false, "invalid: too big"];
+  if (!verifyEvent(e)) return [false, "invalid: bad signature"];
+  const k = keyOf(e), old = idx.get(k);
+  if (old && (old.created_at > e.created_at || (old.created_at === e.created_at && old.id <= e.id))) return [true, "duplicate: have it"];
+  const f = fileOf(k); fs.mkdirSync(path.dirname(f), { recursive: true }); const t = f + ".tmp"; fs.writeFileSync(t, JSON.stringify(e)); fs.renameSync(t, f);
+  idx.set(k, meta(e)); stats.stored++;
+  for (const c of subs) c.offer(e, from);
+  return [true, ""];
 }
-
-// ---------- who may see and change what ----------
-const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
-function owner(p, data, old) { // the technician a record belongs to
-  const a = p.split("/");
-  if (a[0] === "jobcards") return (data && data.techId) || (old && old.owner) || "";
-  if (a[0] === "vanstock") return a[1];
-  return "";
+const read = k => { try { return JSON.parse(fs.readFileSync(fileOf(k), "utf8")); } catch (_) { return null; } };
+function match(f, m) {
+  if (f.ids && !f.ids.includes(m.id)) return false;
+  if (f.kinds && !f.kinds.includes(m.kind)) return false;
+  if (f.authors && !f.authors.includes(m.pubkey)) return false;
+  if (f.since && m.created_at < f.since) return false;
+  if (f.until && m.created_at > f.until) return false;
+  for (const [k, v] of Object.entries(f)) if (k[0] === "#" && Array.isArray(v) && !m.tags.some(t => t[0] === k.slice(1) && v.includes(t[1]))) return false;
+  return true;
 }
-function validPath(p) {
-  const a = String(p).split("/");
-  if (!a.every(x => SAFE_ID.test(x))) return false;
-  return (a[0] === "jobcards" && a.length === 2) || (a[0] === "vanstock" && a.length === 4 && a[2] === "parts") || (a[0] === "settings" && a.length === 2) || (a[0] === "customers" && a.length === 2) || (a[0] === "invoices" && a.length === 2) || (a[0] === "quotes" && a.length === 2) || (a[0] === "blobs" && a.length === 2);
-}
-function mayWrite(u, p, data, old) {
-  const admin = u.role === "admin", top = p.split("/")[0];
-  if (admin) return true;
-  if (top === "settings") return false;
-  if (top === "customers") return !!data; // every technician adds to the shared customer list; only the admin removes one
-  if (top === "jobcards") return (!old || old.owner === u.id) && (!data || data.techId === u.id);
-  if (top === "vanstock") return p.split("/")[1] === u.id;
-  return false;
-}
-function maySee(u, p, d) {
-  if (u.role === "admin") return true;
-  const top = p.split("/")[0];
-  if (top === "settings" || top === "customers") return true;
-  return d.owner === u.id;
-}
-
-function sync(u, body) {
-  const since = +body.since || 0, sent = new Set(), extra = [];
-  for (const c of Array.isArray(body.changes) ? body.changes : []) {
-    const p = String(c.path || ""); if (!validPath(p)) continue; sent.add(p);
-    const data = c.data && typeof c.data === "object" ? c.data : null, ts = +c.ts || Date.now();
-    if (p.startsWith("blobs/")) { // photos and logos: one file each, written once
-      const f = path.join(BLOBS, p.slice(6) + ".json");
-      if (data && typeof data.data === "string" && data.data.length < 1500000 && (!fs.existsSync(f) || u.role === "admin")) fs.writeFileSync(f, JSON.stringify({ data: data.data, techId: u.id, createdAt: Date.now() }));
-      continue;
-    }
-    const old = st.docs[p];
-    if (!mayWrite(u, p, data, old) || (old && old.ts > ts)) { // not allowed, or the server has a newer version: send the server's copy back
-      if (old && maySee(u, p, old)) extra.push({ path: p, data: old.data, ts: old.ts });
-      else if (!old) extra.push({ path: p, data: null, ts });
-      continue;
-    }
-    st.docs[p] = { data, ts, seq: ++st.seq, owner: owner(p, data, old), by: u.id };
+function query(filters) {
+  const out = new Map();
+  for (const f of filters) {
+    let hits = []; for (const [k, m] of idx) if (match(f, m)) hits.push([k, m]);
+    if (f.limit) { hits.sort((a, b) => b[1].created_at - a[1].created_at); hits = hits.slice(0, Math.min(+f.limit, 5000)); }
+    for (const [k] of hits) out.set(k, 1);
   }
-  if (sent.size) save();
-  const out = [];
-  for (const [p, d] of Object.entries(st.docs)) {
-    if (d.seq <= since || sent.has(p) || !maySee(u, p, d)) continue;
-    if (d.data === null && since === 0) continue; // a fresh phone doesn't need to hear about deleted cards
-    out.push({ path: p, data: d.data, ts: d.ts, seq: d.seq });
-  }
-  out.sort((a, b) => a.seq - b.seq);
-  const more = out.length > 500, page = more ? out.slice(0, 500) : out;
-  return { changes: [...extra, ...page.map(({ seq, ...c }) => c)], cursor: more ? page[page.length - 1].seq : st.seq, more };
+  return [...out.keys()].map(read).filter(Boolean);
 }
+const stats = { stored: 0, started: Date.now() };
 
-// ---------- http ----------
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".woff": "font/woff", ".json": "application/json", ".ico": "image/x-icon" };
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Max-Age": "86400" };
-function send(res, code, obj) { const b = JSON.stringify(obj); res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS }); res.end(b); }
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = []; let n = 0;
-    req.on("data", c => { n += c.length; if (n > 12e6) { reject(Object.assign(new Error("too big"), { code: 413 })); req.destroy(); } else chunks.push(c); });
-    req.on("end", () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {}); } catch (e) { reject(Object.assign(new Error("bad json"), { code: 400 })); } });
-    req.on("error", reject);
+// ---------- websocket (the phones connect here) ----------
+function wsFrame(str) {
+  const p = Buffer.from(str), n = p.length;
+  const h = n < 126 ? Buffer.from([0x81, n]) : n < 65536 ? Buffer.from([0x81, 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x81, 127]), (() => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(n)); return b; })()]);
+  return Buffer.concat([h, p]);
+}
+function wsAccept(req, socket) {
+  const key = req.headers["sec-websocket-key"]; if (!key) return socket.destroy();
+  const acc = crypto.createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc + "\r\n\r\n");
+  socket.setNoDelay(true);
+  let buf = Buffer.alloc(0), frag = [], alive = true;
+  const conn = { subs: new Map(), send: s => { if (alive) try { socket.write(wsFrame(s)); } catch (_) {} },
+    offer(e, from) { if (from === conn) return; for (const [id, fs_] of conn.subs) if (fs_.some(f => match(f, meta(e)))) conn.send(JSON.stringify(["EVENT", id, e])); } };
+  subs.add(conn);
+  const close = () => { if (!alive) return; alive = false; subs.delete(conn); try { socket.end(); } catch (_) {} };
+  socket.on("close", close); socket.on("error", close);
+  const ping = setInterval(() => { if (!alive) return clearInterval(ping); try { socket.write(Buffer.from([0x89, 0])); } catch (_) {} }, 30000);
+  socket.on("data", chunk => {
+    buf = Buffer.concat([buf, chunk]);
+    if (buf.length > 8e6) return close();
+    for (;;) {
+      if (buf.length < 2) return;
+      const fin = buf[0] & 0x80, op = buf[0] & 0x0f, masked = buf[1] & 0x80; let len = buf[1] & 0x7f, off = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
+      else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+      const mk = masked ? buf.subarray(off, off + 4) : null; if (masked) off += 4;
+      if (buf.length < off + len) return;
+      const pl = Buffer.from(buf.subarray(off, off + len)); buf = buf.subarray(off + len);
+      if (mk) for (let i = 0; i < pl.length; i++) pl[i] ^= mk[i & 3];
+      if (op === 8) { try { socket.write(Buffer.from([0x88, 0])); } catch (_) {} return close(); }
+      if (op === 9) { try { socket.write(Buffer.concat([Buffer.from([0x8a, pl.length]), pl])); } catch (_) {} continue; }
+      if (op === 10) continue;
+      if (op === 1 || op === 2 || op === 0) { frag.push(pl); if (!fin) continue; const msg = Buffer.concat(frag).toString("utf8"); frag = []; onMsg(conn, msg); }
+    }
   });
 }
-async function apiRoute(req, res, url) {
+function onMsg(conn, raw) {
+  let m; try { m = JSON.parse(raw); } catch (_) { return; }
+  if (!Array.isArray(m)) return;
+  if (m[0] === "EVENT") {
+    const e = m[1];
+    if (e && Array.isArray(e.tags) && e.tags.some(t => t[0] === "t" && t[1] === "mjc-pair")) return conn.send(JSON.stringify(["OK", e.id, ...pair(e)]));
+    const [ok, msg] = store(e, conn); conn.send(JSON.stringify(["OK", e && e.id, ok, msg]));
+  } else if (m[0] === "REQ" && typeof m[1] === "string") {
+    const fs_ = m.slice(2).filter(f => f && typeof f === "object");
+    conn.subs.set(m[1], fs_);
+    for (const e of query(fs_)) conn.send(JSON.stringify(["EVENT", m[1], e]));
+    conn.send(JSON.stringify(["EOSE", m[1]]));
+  } else if (m[0] === "CLOSE") conn.subs.delete(m[1]);
+}
+// a company admin pairs their company with this server: the app sends a signed note with the code shown on this PC
+function pair(e) {
+  if (!verifyEvent(e)) return [false, "invalid: bad signature"];
+  const code = (e.tags.find(t => t[0] === "code") || [])[1];
+  if (Math.abs(e.created_at - Date.now() / 1000) > 900) return [false, "invalid: check the phone's date and time"];
+  if (!code || code !== pairCode || Date.now() - pairAt > 24 * 3600e3) return [false, "invalid: wrong or old code. Look at the code on the server again"];
+  let name = ""; try { name = String(JSON.parse(e.content).name || "").slice(0, 80); } catch (_) {}
+  const had = cfg.companies.find(c => c.pk === e.pubkey);
+  if (had) { had.name = name || had.name; had.active = true; } else cfg.companies.push({ pk: e.pubkey, name: name || "Company", at: Date.now(), active: true });
+  saveCfg(); pairCode = newCode(); pairAt = Date.now();
+  log(`Company paired: ${name || e.pubkey.slice(0, 12)}`); mirrorRestart();
+  return [true, "paired"];
+}
+
+// ---------- copy in anything the phones sent through the public relays ----------
+const MR = { socks: [], last: {}, status: {} };
+function mirrorRestart() { for (const s of MR.socks) try { s.close(); } catch (_) {} MR.socks = []; if (cfg.companies.length && MIRROR.length && typeof WebSocket === "function") for (const url of MIRROR) mirrorOne(url, 0); }
+function mirrorOne(url, attempt) {
+  const pks = cfg.companies.filter(c => c.active !== false).map(c => c.pk); if (!pks.length) return;
+  let ws; try { ws = new WebSocket(url); } catch (_) { return; }
+  MR.socks.push(ws); let until = null, n = 0, live = false;
+  const histReq = () => ws.send(JSON.stringify(["REQ", "h", { kinds: [KIND], authors: pks, limit: 500, ...(until ? { until } : {}) }]));
+  ws.onopen = () => { MR.status[url] = "connected"; histReq(); };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+    if (m[0] === "EVENT") { const e = m[2]; if (e && e.created_at) { n++; if (m[1] === "h") until = Math.min(until || Infinity, e.created_at); store(e, null); } }
+    else if (m[0] === "EOSE" && m[1] === "h") {
+      if (n >= 450 && until) { n = 0; until = until - 1; ws.send(JSON.stringify(["CLOSE", "h"])); histReq(); return; } // more history: next page
+      ws.send(JSON.stringify(["CLOSE", "h"]));
+      if (!live) { live = true; ws.send(JSON.stringify(["REQ", "l", { kinds: [KIND], authors: pks, since: Math.floor(Date.now() / 1000) - 600 }])); }
+      MR.last[url] = Date.now();
+    }
+  };
+  ws.onclose = () => { MR.status[url] = "reconnecting"; if (MR.socks.includes(ws)) { MR.socks = MR.socks.filter(s => s !== ws); setTimeout(() => mirrorOne(url, attempt + 1), Math.min(300000, 5000 * 2 ** Math.min(attempt, 6))); } };
+  ws.onerror = () => {};
+}
+
+// ---------- backups ----------
+function backupNow(why) {
+  const d = new Date(), z = n => String(n).padStart(2, "0"), stamp = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}h${z(d.getMinutes())}`;
+  const name = `backup-${stamp}.jobcards.gz`, f = path.join(BAK, name);
+  const lines = [JSON.stringify({ jobcardsBackup: 1, at: Date.now(), companies: cfg.companies })];
+  for (const k of idx.keys()) { const e = read(k); if (e) lines.push(JSON.stringify(e)); }
+  fs.writeFileSync(f + ".tmp", zlib.gzipSync(lines.join("\n"))); fs.renameSync(f + ".tmp", f);
+  const all = fs.readdirSync(BAK).filter(x => x.endsWith(".jobcards.gz")).sort();
+  for (const old of all.slice(0, Math.max(0, all.length - KEEP_BACKUPS))) fs.unlinkSync(path.join(BAK, old));
+  log(`Backup made (${why}): ${name}, ${lines.length - 1} records`); cfg.lastBackup = Date.now(); saveCfg();
+  return name;
+}
+function restore(buf) {
+  let text; try { text = zlib.gunzipSync(buf).toString("utf8"); } catch (_) { text = buf.toString("utf8"); }
+  const lines = text.split("\n").filter(Boolean); let head; try { head = JSON.parse(lines[0]); } catch (_) {}
+  if (!head || !head.jobcardsBackup) throw new Error("This isn't a Job Cards backup file");
+  for (const c of head.companies || []) if (!cfg.companies.some(x => x.pk === c.pk)) cfg.companies.push(c);
+  saveCfg(); let n = 0;
+  for (const l of lines.slice(1)) { try { const [ok, msg] = store(JSON.parse(l), null); if (ok && !msg) n++; } catch (_) {} }
+  mirrorRestart(); log(`Backup restored: ${n} records put back`); return n;
+}
+setInterval(() => { const d = new Date(); if (d.getHours() === 2 && Date.now() - (cfg.lastBackup || 0) > 20 * 3600e3) backupNow("nightly"); }, 10 * 60e3);
+if (!cfg.lastBackup || Date.now() - cfg.lastBackup > 26 * 3600e3) setTimeout(() => { if (idx.size) backupNow("catching up"); }, 60e3);
+
+// ---------- admin page ----------
+const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString("hex");
+function signedIn(req) { const m = /(?:^|;\s*)jcs=([a-f0-9]{64})/.exec(req.headers.cookie || ""); return !!(m && cfg.sessions[m[1]]); }
+const send = (res, code, obj, h) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store", ...(h || {}) }); res.end(JSON.stringify(obj)); };
+function body(req, max) {
+  return new Promise((ok, no) => { const c = []; let n = 0; req.on("data", d => { n += d.length; if (n > max) { no(new Error("too big")); req.destroy(); } else c.push(d); }); req.on("end", () => ok(Buffer.concat(c))); req.on("error", no); });
+}
+const companyCounts = () => { const n = {}; for (const m of idx.values()) n[m.pubkey] = (n[m.pubkey] || 0) + 1; return n; };
+async function admin(req, res, url) {
   const p = url.pathname, m = req.method;
-  if (m === "OPTIONS") { res.writeHead(204, CORS); return res.end(); }
-  if (p === "/api/status") return send(res, 200, { app: "macadams-jobcards", needSetup: !hasAdmin() });
-
-  if (p === "/api/setup" && m === "POST") {
-    const b = await readBody(req);
-    if (hasAdmin()) return send(res, 409, { error: "An admin already exists. Sign in instead" });
-    const name = String(b.name || "").trim(), un = normUser(b.username), pw = String(b.password || "");
-    if (!name || !un || pw.length < 6) return send(res, 400, { error: "Type a name, a username and a password of 6 or more characters" });
-    const u = addUser(name, un, pw, "admin"); console.log(`Admin account created: ${un}`);
-    return send(res, 200, { token: newSession(u), user: pub(u) });
+  if (p === "/admin/api/status" && m === "GET") {
+    if (!cfg.admin) return send(res, 200, { setup: true });
+    if (!signedIn(req)) return send(res, 200, { signin: true });
+    const n = companyCounts(), files = fs.readdirSync(BAK).filter(x => x.endsWith(".jobcards.gz")).sort().reverse();
+    if (Date.now() - pairAt > 24 * 3600e3) { pairCode = newCode(); pairAt = Date.now(); }
+    return send(res, 200, { code: pairCode, addresses: addresses(), companies: cfg.companies.map(c => ({ ...c, records: n[c.pk] || 0 })), records: idx.size,
+      backups: files.map(f => ({ name: f, size: fs.statSync(path.join(BAK, f)).size })), lastBackup: cfg.lastBackup || 0, mirror: MR.status, started: stats.started });
   }
-  if (p === "/api/login" && m === "POST") {
-    const b = await readBody(req), un = normUser(b.username), f = fails.get(un);
-    if (f && f.until > Date.now()) return send(res, 429, { error: "Too many tries. Wait a few minutes and try again" });
-    const u = st.users.find(x => x.username === un);
-    if (!u || !crypto.timingSafeEqual(Buffer.from(hashPw(b.password || "", u.salt)), Buffer.from(u.hash))) {
-      const n = ((f && f.n) || 0) + 1; fails.set(un, { n, until: n >= 8 ? Date.now() + 5 * 60000 : 0 });
-      return send(res, 401, { error: "Wrong username or password" });
-    }
-    fails.delete(un);
-    if (u.active === false) return send(res, 403, { error: "This login is switched off. Speak to the admin" });
-    return send(res, 200, { token: newSession(u), user: pub(u) });
+  if (p === "/admin/api/setup" && m === "POST") {
+    if (cfg.admin) return send(res, 409, { error: "There is already a server password. Sign in instead" });
+    const b = JSON.parse((await body(req, 1e4)).toString() || "{}"); const pw = String(b.password || "");
+    if (pw.length < 8) return send(res, 400, { error: "Use a password of 8 or more characters" });
+    const salt = crypto.randomBytes(16).toString("hex"); cfg.admin = { salt, hash: hashPw(pw, salt) };
+    const tok = crypto.randomBytes(32).toString("hex"); cfg.sessions[tok] = Date.now(); saveCfg();
+    return send(res, 200, {}, { "Set-Cookie": `jcs=${tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
   }
-
-  const who = whoIs(req);
-  if (!who.user) return send(res, who.code, { error: who.code === 403 ? "This login is switched off" : "Sign in again" });
-  const u = who.user;
-  if (p === "/api/logout" && m === "POST") { delete st.sessions[who.token]; save(); return send(res, 200, {}); }
-  if (p === "/api/me") return send(res, 200, { user: pub(u) });
-  if (p === "/api/sync" && m === "POST") return send(res, 200, sync(u, await readBody(req)));
-  if (p.startsWith("/api/blob/") && m === "GET") {
-    const id = decodeURIComponent(p.slice(10)); if (!SAFE_ID.test(id)) return send(res, 400, { error: "Bad id" });
-    const f = path.join(BLOBS, id + ".json"); if (!fs.existsSync(f)) return send(res, 404, { error: "Not found" });
-    return send(res, 200, { data: JSON.parse(fs.readFileSync(f, "utf8")).data });
+  if (p === "/admin/api/signin" && m === "POST") {
+    const b = JSON.parse((await body(req, 1e4)).toString() || "{}");
+    if (!cfg.admin || !crypto.timingSafeEqual(Buffer.from(hashPw(b.password || "", cfg.admin.salt)), Buffer.from(cfg.admin.hash))) { await new Promise(r => setTimeout(r, 800)); return send(res, 401, { error: "Wrong password" }); }
+    const tok = crypto.randomBytes(32).toString("hex"); cfg.sessions[tok] = Date.now(); saveCfg();
+    return send(res, 200, {}, { "Set-Cookie": `jcs=${tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
   }
-  if (p === "/api/users" || p.startsWith("/api/users/")) {
-    if (u.role !== "admin") return send(res, 403, { error: "Only the admin can manage logins" });
-    if (p === "/api/users" && m === "GET") return send(res, 200, { users: st.users.map(pub) });
-    const b = await readBody(req);
-    if (p === "/api/users" && m === "POST") {
-      const name = String(b.name || "").trim(), un = normUser(b.username), pw = String(b.password || "");
-      if (!name || !un || pw.length < 6) return send(res, 400, { error: "Type a name, a username and a password of 6 or more characters" });
-      if (st.users.some(x => x.username === un)) return send(res, 409, { error: "That username is taken. Choose another" });
-      return send(res, 200, { user: pub(addUser(name, un, pw, "tech")) });
-    }
-    const t = st.users.find(x => x.id === decodeURIComponent(p.slice(11)));
-    if (!t || m !== "POST") return send(res, 404, { error: "No such login" });
-    if (typeof b.name === "string" && b.name.trim()) t.name = b.name.trim();
-    if (typeof b.password === "string") { if (b.password.length < 6) return send(res, 400, { error: "Use a password of 6 or more characters" }); t.salt = crypto.randomBytes(16).toString("hex"); t.hash = hashPw(b.password, t.salt); dropSessions(t.id); }
-    if (typeof b.active === "boolean" && t.role !== "admin") { t.active = b.active; if (!b.active) dropSessions(t.id); }
-    save(); return send(res, 200, { user: pub(t) });
+  if (!signedIn(req)) return send(res, 401, { error: "Sign in" });
+  if (p === "/admin/api/backup" && m === "POST") return send(res, 200, { name: backupNow("by hand") });
+  if (p.startsWith("/admin/backups/") && m === "GET") {
+    const f = path.basename(decodeURIComponent(p.slice(15))); const full = path.join(BAK, f);
+    if (!f.endsWith(".jobcards.gz") || !fs.existsSync(full)) return send(res, 404, { error: "Not found" });
+    res.writeHead(200, { "Content-Type": "application/gzip", "Content-Disposition": `attachment; filename="${f}"` }); return fs.createReadStream(full).pipe(res);
   }
+  if (p === "/admin/api/restore" && m === "POST") { try { return send(res, 200, { restored: restore(await body(req, 2e9)) }); } catch (e) { return send(res, 400, { error: e.message }); } }
+  if (p === "/admin/api/company" && m === "POST") {
+    const b = JSON.parse((await body(req, 1e4)).toString() || "{}"); const c = cfg.companies.find(x => x.pk === b.pk);
+    if (!c) return send(res, 404, { error: "No such company" });
+    if (typeof b.active === "boolean") c.active = b.active;
+    if (b.remove === true) cfg.companies = cfg.companies.filter(x => x !== c);
+    saveCfg(); mirrorRestart(); return send(res, 200, {});
+  }
+  if (p === "/admin/api/newcode" && m === "POST") { pairCode = newCode(); pairAt = Date.now(); return send(res, 200, { code: pairCode }); }
   send(res, 404, { error: "Not found" });
 }
-function serveFile(res, url) {
-  let rel = decodeURIComponent(url.pathname); if (rel.endsWith("/")) rel += "index.html";
-  const f = path.normalize(path.join(PUB, rel));
-  if (!f.startsWith(PUB) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("Not found"); }
+const addresses = () => {
+  const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === "IPv4" && !i.internal).map(i => i.address);
+  return { local: `http://localhost:${PORT}`, wifi: ips.map(ip => `${ip}:${PORT}`), public: process.env.PUBLIC_ADDRESS || cfg.publicAddress || "" };
+};
+
+// ---------- web ----------
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".woff": "font/woff", ".json": "application/json", ".ico": "image/x-icon" };
+function serveFile(res, rel, root) {
+  if (rel.endsWith("/")) rel += "index.html";
+  const f = path.normalize(path.join(root, rel));
+  if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("Not found"); }
   res.writeHead(200, { "Content-Type": TYPES[path.extname(f).toLowerCase()] || "application/octet-stream", "Cache-Control": "no-cache" });
   fs.createReadStream(f).pipe(res);
 }
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, "http://x");
-  if (url.pathname.startsWith("/api/")) apiRoute(req, res, url).catch(e => { if (!res.headersSent) send(res, e.code || 500, { error: e.code === 413 ? "Too much data in one go" : "Server error" }); if (!e.code) console.error(e); });
-  else serveFile(res, url);
+  const url = new URL(req.url, "http://x"), p = decodeURIComponent(url.pathname);
+  if (p.startsWith("/admin/")) return admin(req, res, url).catch(e => { if (!res.headersSent) send(res, 500, { error: "Server error" }); console.error(e); });
+  if (p === "/" || p === "/index.html") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }); return res.end(ADMIN_HTML); }
+  if ((req.headers.accept || "").includes("application/nostr+json")) { res.writeHead(200, { "Content-Type": "application/nostr+json", "Access-Control-Allow-Origin": "*" }); return res.end(JSON.stringify({ name: "Job Cards company server", software: "jobcards-server", supported_nips: [1, 11] })); }
+  if (p === "/app" ) { res.writeHead(302, { Location: "/app/" }); return res.end(); }
+  if (p.startsWith("/app/")) return serveFile(res, p.slice(4), PUB);
+  res.writeHead(404, { "Content-Type": "text/plain" }); res.end("Not found");
 });
+server.on("upgrade", (req, socket) => { if ((req.headers.upgrade || "").toLowerCase() === "websocket") wsAccept(req, socket); else socket.destroy(); });
 server.listen(PORT, "0.0.0.0", () => {
-  const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === "IPv4" && !i.internal).map(i => i.address);
-  console.log("\nMacadams Job Cards server is running.\n");
-  console.log(`  On this PC:        http://localhost:${PORT}`);
-  for (const ip of ips) console.log(`  Phones on Wi-Fi:   http://${ip}:${PORT}`);
-  console.log(`\n  Job cards so far: ${Object.keys(st.docs).filter(p => p.startsWith("jobcards/") && st.docs[p].data).length}   Logins: ${st.users.length}`);
-  console.log(hasAdmin() ? "\nLeave this window open. Close it to stop the server.\n" : "\nNo admin yet: open the address above in a browser and choose \"Set up the admin account\".\nLeave this window open. Close it to stop the server.\n");
+  const a = addresses();
+  console.log("\nJob Cards company server is running.\n");
+  console.log(`  Admin page on this PC:   ${a.local}`);
+  for (const w of a.wifi) console.log(`  Server address on Wi-Fi: ${w}`);
+  console.log(`\n  Companies on this server: ${cfg.companies.length}   Records kept: ${idx.size}`);
+  console.log(`  Pairing code: ${pairCode}  (type it in the app: Settings > Company server)`);
+  if (typeof WebSocket !== "function") console.log("\n  Note: this Node.js is too old to copy in from the public relays. Install the LTS version from nodejs.org.");
+  console.log("\nLeave this window open. Close it to stop the server.\n");
+  mirrorRestart();
 });
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));
+
+const ADMIN_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Job Cards server</title>
+<style>body{font:15px/1.45 system-ui,Segoe UI,Arial,sans-serif;margin:0;background:#F2F4F8;color:#1B2333}header{background:#23335D;color:#fff;padding:18px 24px}h1{margin:0;font-size:20px}main{max-width:860px;margin:0 auto;padding:18px}
+section{background:#fff;border:1px solid #DDE3EC;border-radius:12px;padding:16px 18px;margin:0 0 14px}h2{font-size:16px;margin:0 0 8px}.code{font:700 34px/1 ui-monospace,Consolas,monospace;letter-spacing:6px;color:#23335D}.mono{font-family:ui-monospace,Consolas,monospace}
+button,.btn{font:inherit;font-weight:600;background:#23335D;color:#fff;border:0;border-radius:9px;padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block}button.plain{background:#E9EDF4;color:#23335D}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px 6px;border-top:1px solid #EEF1F6;font-size:14px}.hint{color:#5B6577;font-size:13.5px}input{font:inherit;padding:9px 10px;border:1.5px solid #CBD3E1;border-radius:9px;width:260px}.err{color:#AF3131}.ok{color:#1E7A46}</style></head>
+<body><header><h1>Job Cards company server</h1></header><main id="m">Loading…</main>
+<script>
+const $=s=>document.querySelector(s),api=async(p,o)=>{const r=await fetch(p,o);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Error");return j};
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const kb=n=>n>1e6?(n/1e6).toFixed(1)+" MB":Math.ceil(n/1e3)+" KB",when=t=>t?new Date(t).toLocaleString():"never";
+async function load(){const s=await api("/admin/api/status");
+ if(s.setup)return $("#m").innerHTML=\`<section><h2>Choose a password for this server</h2><p class="hint">Only for this admin page. Keep it safe.</p><input id="pw" type="password" placeholder="8 or more characters"> <button id="go">Save</button> <span id="e" class="err"></span></section>\`,$("#go").onclick=()=>api("/admin/api/setup",{method:"POST",body:JSON.stringify({password:$("#pw").value})}).then(load).catch(e=>$("#e").textContent=e.message);
+ if(s.signin)return $("#m").innerHTML=\`<section><h2>Sign in</h2><input id="pw" type="password" placeholder="Server password"> <button id="go">Sign in</button> <span id="e" class="err"></span></section>\`,$("#go").onclick=()=>api("/admin/api/signin",{method:"POST",body:JSON.stringify({password:$("#pw").value})}).then(load).catch(e=>$("#e").textContent=e.message);
+ const addr=[...(s.addresses.public?[s.addresses.public]:[]),...s.addresses.wifi];
+ $("#m").innerHTML=\`<section><h2>Add a company</h2><p class="hint">The company admin opens the app, goes to <b>Settings &gt; Company server</b>, and types the server address and this code. From then on that company's phones sync through this server and everything is kept here. Each code works once.</p>
+  <div class="code" id="code">\${s.code}</div><p>Server address: \${addr.map(a=>\`<b class="mono">\${esc(a)}</b>\`).join(" or ")||"–"}</p><button class="plain" id="nc">New code</button></section>
+ <section><h2>Companies on this server</h2>\${s.companies.length?\`<table><tr><th>Company</th><th>Records kept</th><th>Since</th><th></th></tr>\${s.companies.map(c=>\`<tr><td>\${esc(c.name)}\${c.active===false?' <span class="err">(switched off)</span>':""}</td><td>\${c.records}</td><td>\${new Date(c.at).toLocaleDateString()}</td><td><button class="plain" data-pk="\${c.pk}" data-on="\${c.active===false}">\${c.active===false?"Switch on":"Switch off"}</button></td></tr>\`).join("")}</table>\`:'<p class="hint">None yet.</p>'}
+  <p class="hint">A switched-off company's phones keep working through the public relays, but nothing new is kept here.</p></section>
+ <section><h2>Backups</h2><p>Last backup: <b>\${when(s.lastBackup)}</b>. A backup is made every night at 2am and kept for 30 days. The data in it is encrypted by the phones.</p>
+  <p><button id="bk">Back up now</button> <label class="btn plain" style="background:#E9EDF4;color:#23335D">Restore from a backup file<input id="rs" type="file" accept=".gz" hidden></label> <span id="bm"></span></p>
+  <p class="hint">To keep a copy somewhere else, download a backup and save it on a USB stick or in Google Drive.</p>
+  \${s.backups.length?\`<table>\${s.backups.map(b=>\`<tr><td class="mono">\${esc(b.name)}</td><td>\${kb(b.size)}</td><td><a class="btn plain" style="background:#E9EDF4;color:#23335D" href="/admin/backups/\${encodeURIComponent(b.name)}">Download</a></td></tr>\`).join("")}</table>\`:""}</section>
+ <section><h2>Status</h2><p>Records kept: <b>\${s.records}</b>. Running since \${when(s.started)}.</p><p class="hint">Copying from public relays: \${Object.entries(s.mirror).map(([u,v])=>esc(u.replace("wss://",""))+" "+v).join(", ")||"–"}</p>
+  <p class="hint">Use the app on this PC: <a href="/app/">open Job Cards</a></p></section>\`;
+ $("#nc").onclick=()=>api("/admin/api/newcode",{method:"POST"}).then(load);
+ $("#bk").onclick=async()=>{$("#bm").textContent="Backing up…";try{await api("/admin/api/backup",{method:"POST"});load()}catch(e){$("#bm").textContent=e.message}};
+ $("#rs").onchange=async e=>{const f=e.target.files[0];if(!f||!confirm("Put back everything in "+f.name+"? Newer changes are kept."))return;$("#bm").textContent="Restoring…";try{const r=await api("/admin/api/restore",{method:"POST",body:f});$("#bm").innerHTML='<span class="ok">'+r.restored+' records put back</span>';setTimeout(load,1500)}catch(x){$("#bm").innerHTML='<span class="err">'+esc(x.message)+'</span>'}};
+ document.querySelectorAll("[data-pk]").forEach(b=>b.onclick=()=>{if(b.dataset.on!=="true"&&!confirm("Switch this company off on this server?"))return;api("/admin/api/company",{method:"POST",body:JSON.stringify({pk:b.dataset.pk,active:b.dataset.on==="true"})}).then(load)});
+}
+load().catch(e=>$("#m").textContent=e.message);setInterval(()=>{if(!document.querySelector("input:focus"))load().catch(()=>{})},15000);
+</script></body></html>`;

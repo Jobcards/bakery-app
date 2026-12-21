@@ -1,6 +1,6 @@
 # End-to-end test of phone-to-phone sync (no server): a local test relay, an admin phone and two technician phones.
 # Run from the repo root after `npm run build`:  python3 tests/test_relay.py
-import asyncio, subprocess, sys, time, os
+import asyncio, subprocess, sys, time, os, json
 from playwright.async_api import async_playwright
 HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.dirname(HERE); SHOTS=os.environ.get("SHOTS","")
 URL="http://localhost:8793/index.html?relay=ws://localhost:7447"
@@ -261,6 +261,27 @@ async def main():
     await ap.click("#editOne"); ok("admin edits the English version",await ap.input_value("#f_fault")=="[en] Forno não aquece"); await ap.fill("#f_notes","Customer happy"); await ap.click("#saveTop"); await ap.wait_for_selector("#pdfOne"); await synced(ap)
     await sp.wait_for_selector("p:has-text('[pt] Customer happy')",timeout=30000); ok("the admin's English note reaches the technician in Portuguese",await sp.locator("text=Traduzido de Inglês").count()==1)
     await shot(sp,"t5_back_pt.png")
+    # company server: ZSP pairs its own server; its phones sync through it and it keeps everything
+    import urllib.request, http.cookiejar, tempfile
+    sd=tempfile.mkdtemp(); srv=subprocess.Popen(["node",os.path.join(os.path.dirname(HERE),"server","server.js")],env={**os.environ,"PORT":"8792","DATA_DIR":sd,"MIRROR_RELAYS":"ws://localhost:7447"},stdout=subprocess.DEVNULL)
+    try:
+        cj=http.cookiejar.CookieJar(); op=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+        def sv(path,body=None):
+            for _ in range(40):
+                try: return json.loads(op.open(urllib.request.Request("http://localhost:8792"+path,data=json.dumps(body).encode() if body is not None else None,method="POST" if body is not None else "GET"),timeout=10).read())
+                except urllib.error.URLError: time.sleep(0.25)
+        sv("/admin/api/status"); sv("/admin/api/setup",{"password":"server-pass-1"}); code=sv("/admin/api/status")["code"]
+        await ap.click("#settingsBtn"); await ap.fill("#srv_addr","localhost:8792"); await ap.fill("#srv_code","000000" if code!="000000" else "111111"); await ap.click("#srvPair"); await ap.wait_for_selector("text=Wrong or old code",timeout=20000); ok("wrong pairing code is refused",True)
+        await ap.fill("#srv_code",code); await shot(ap,"s1_server_pair.png"); await ap.click("#srvPair"); await ap.wait_for_selector("text=records are on the server",timeout=60000)
+        ok("admin connected the company to its server",await ap.locator("text=This company syncs through its own server").count()==1)
+        st=sv("/admin/api/status"); ok("server lists the company and holds its records",st["companies"][0]["name"].startswith("Zululand") and st["companies"][0]["records"]>=10,st["companies"])
+        await sp.wait_for_function("RELAYS.includes('ws://localhost:8792')",timeout=30000); ok("the technician's phone picked up the company server by itself",True)
+        before=sv("/admin/api/status")["records"]
+        await sp.click("[data-go=list]") if await sp.locator("[data-go=list]").count() else None
+        await sp.click("#tabList"); await sp.click("#fab"); await sp.fill("#f_customer","Server Test Bakery"); await sp.click("#saveBottom"); await sp.wait_for_selector("#pdfOne"); await synced(sp)
+        await asyncio.sleep(2); ok("a new job card lands on the server",sv("/admin/api/status")["records"]>before)
+        r=sv("/admin/api/backup",{}); ok("server backup made",r and r["name"].endswith(".jobcards.gz"))
+    finally: srv.terminate()
     await b.close()
 relay=subprocess.Popen(["node",os.path.join(HERE,"relay.js"),"7447"],stdout=subprocess.DEVNULL)
 web=subprocess.Popen([sys.executable,"-m","http.server","8793","-d",os.path.join(ROOT,"www")],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(1.2)

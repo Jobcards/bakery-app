@@ -498,7 +498,7 @@ function settingsView(){
   if(!isAdmin)return `<div class="stack"><div class="formbar"><button class="btn icon-btn" data-go="${isDev?"dev":"list"}" type="button">${ic("back")}Back</button><b>Settings</b><span></span></div>${accountSection()}${trSection()}</div>`;
   return `<form id="setForm" class="stack" novalidate>
     <div class="formbar"><button class="btn icon-btn" data-go="list" type="button">${ic("back")}Back</button><b>Settings</b><span></span></div>
-    ${accountSection()}${trSection()}
+    ${accountSection()}${trSection()}${serverSection()}
     <div class="section"><fieldset><legend>Company on reports</legend>
       <div class="stack" style="gap:8px"><span class="hint"><b>Your company logo</b> (shown next to the Macadams logo)</span><div class="logo-box" id="logoBox">${logoDraftId()?`<img ${imgSrc(logoDraftId())} alt="Company logo">`:`<span class="hint">No company logo yet. Only the Macadams logo shows.</span>`}</div><div class="row"><label class="btn filebtn">${logoDraftId()?"Replace logo":"Add logo"}<input id="logoIn" type="file" accept="image/*" hidden></label>${logoDraftId()?`<button class="btn" id="logoRm" type="button">Remove logo</button>`:""}</div></div>
       <div class="stack" style="gap:8px"><span class="hint"><b>Brand logos</b> (printed along the bottom of the first PDF page)</span>
@@ -577,6 +577,9 @@ document.addEventListener("click",e=>{
   if(t.id==="toggleSrv"){S.useServer=!(S.useServer??!!SY.url);S.needSetup=false;render();return}
   if(t.id==="goSetup"){S.loginMode="setup";render();return}
   if(t.id==="copyDevCode"){copyText(CLUB?.pk||"");return}
+  if(t.id==="srvPair"){pairServer();return}
+  if(t.id==="srvCopy"){copyToServer();return}
+  if(t.id==="srvOff"){if(!confirm("Stop using the company server? Phones go back to syncing through the public relays only. The server keeps what it has."))return;db.doc("settings/company").set({...(db.peek("settings/company")||{}),server:""}).then(()=>{S.company.server="";useServer("");render();toast("Company server removed")});return}
   if(t.dataset.trdl){const [f,to]=t.dataset.trdl.split("|");trDownload(f,to);return}
   if(t.dataset.showorig){S.showOrig=S.showOrig||{};S.showOrig[t.dataset.showorig]=!S.showOrig[t.dataset.showorig];render();return}
   if(t.id==="goDevReset"){S.loginMode="devreset";render();return}
@@ -1618,6 +1621,18 @@ window.onBack=()=>{
    password unlock a small "key ticket" holding the company key, so signing in on any phone joins it.
    Used whenever no company server address is set. */
 const RELAYS=(()=>{try{const q=new URLSearchParams(location.search).get("relay");if(q)return q.split(",")}catch(_){}return ["wss://nos.lol","wss://relay.damus.io","wss://relay.primal.net","wss://offchain.pub"]})();
+/* A company can have its own server (Settings > Company server). Its address is saved in the company's settings, so
+   every phone of the company uses it too. Phones sync through it as well as through the public relays, and it keeps a
+   full, backed-up copy of the company's data. */
+const srvRelay=v=>{v=String(v||"").trim().replace(/\/+$/,"");if(!v)return "";if(/^wss?:\/\//i.test(v))return v;if(/^https:\/\//i.test(v))return "wss://"+v.slice(8);if(/^http:\/\//i.test(v))return "ws://"+v.slice(7);
+  return (/^(\d+\.){3}\d+(:\d+)?$|^localhost(:\d+)?$|:\d+$/.test(v)?"ws://":"wss://")+v};
+let SRV="";
+function useServer(url){
+  url=srvRelay(url);if(url===SRV)return;
+  if(SRV){const i=RELAYS.indexOf(SRV);if(i>=0)RELAYS.splice(i,1)}
+  SRV=url;if(url&&!RELAYS.includes(url))RELAYS.push(url);
+  if(RL.sub&&CLUB){connectRelay();kickSync(500)}
+}
 const REC_KIND=30078,APP_T="mjc1",FILE_T="mjc1f",LOGIN_T="mjc-login",PART=28000;
 let CLUB=null;try{CLUB=JSON.parse(LS("club")||"null")}catch(_){}
 let RM={};try{RM=JSON.parse(LS("rmeta")||"{}")||{}}catch(_){}   // record -> [its time, time it was last sent]
@@ -1851,7 +1866,7 @@ function softRender(){if(!["form","settings","login","wait","invform"].includes(
 function loginView(){
   const useSrv=!SY.sameOrigin&&(S.useServer??!!SY.url);
   const srv=useSrv?`<label>Server address<input id="l_server" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc((S.loginDraft?.server??SY.url).replace(/^http:\/\//,""))}" placeholder="e.g. 192.168.1.20:8080"></label>`:"";
-  const alt=SY.sameOrigin?"":`<button class="linkbtn" type="button" id="toggleSrv">${useSrv?"Sync phone to phone, without a server":"Use a company server instead"}</button>`;
+  const alt=SY.sameOrigin||!useSrv?"":`<button class="linkbtn" type="button" id="toggleSrv">Sync phone to phone, without a server</button>`; // the old kind of server is retired: companies now use Settings > Company server
   const direct=!SY.sameOrigin&&!useSrv;
   if(S.loginMode==="devreset")return `<form id="devResetForm" class="stack" novalidate>
     <div class="welcome"><h2>New developer password</h2><p>Your companies on this phone move to the new password. Their logins, technicians and job cards don't change.</p></div>
@@ -2099,6 +2114,43 @@ function trSection(){ // Settings: the translator on this phone
   </fieldset></div>`;
 }
 
+/* ---------- company server ---------- */
+function serverSection(){
+  if(!isAdmin||isDev||!relayMode())return "";const cur=S.company.server;
+  return `<div class="section"><fieldset><legend>Company server</legend>
+    ${cur?`<p>This company syncs through its own server at <b class="mono">${esc(cur)}</b>. Everything is kept there and backed up every night.</p>
+      <div class="row"><button class="btn icon-btn" type="button" id="srvCopy">Copy everything to the server again</button><button class="btn" type="button" id="srvOff">Stop using it</button></div>`
+    :`<p class="hint">With a company server, this company's phones sync through your own PC or server, and it keeps a full copy of all your information with a backup every night. Only your company's phones can use it.</p>
+      <label>Server address<input id="srv_addr" placeholder="e.g. 192.168.1.20:8080" autocapitalize="off" autocorrect="off" spellcheck="false" data-notr></label>
+      <label>Pairing code<input id="srv_code" inputmode="numeric" maxlength="6" placeholder="6 numbers from the server's page" data-notr></label>
+      <button class="btn primary" type="button" id="srvPair">Connect to the server</button>`}
+  </fieldset></div>`;
+}
+async function pairServer(){
+  const url=srvRelay($("#srv_addr").value),code=($("#srv_code").value||"").replace(/\D/g,"");
+  if(!url){toast("Type the server's address");return}if(code.length!==6){toast("Type the 6-number code from the server's page");return}
+  const b=$("#srvPair");b.disabled=true;b.textContent="Connecting…";
+  try{
+    const ev=NT.finalizeEvent({kind:REC_KIND,created_at:Math.floor(Date.now()/1000),tags:[["t","mjc-pair"],["code",code]],content:JSON.stringify({name:S.company.name||""})},skB());
+    await Promise.race([Promise.any(rpool().publish([url],ev)),new Promise((_,no)=>setTimeout(()=>no(new Error("timeout")),15000))]);
+    await db.doc("settings/company").set({...(db.peek("settings/company")||{}),server:url});
+    toast("Connected. Copying your information to the server…");useServer(url);S.company.server=url;render();await copyToServer(url);
+  }catch(err){const m=String(err?.errors?.[0]?.message||err?.message||"");
+    toast(/wrong or old code/.test(m)?"Wrong or old code. Look at the code on the server's page again":/timeout|connect|closed|refused|failed/i.test(m)||!m?"Couldn't reach the server. Check the address, and that the phone is on the same network":m.replace(/^invalid: /,""));
+    const x=$("#srvPair");if(x){x.disabled=false;x.textContent="Connect to the server"}}
+}
+/* send everything this phone has to the server (the admin's phone has all the company's records) */
+async function copyToServer(url){
+  url=url||SRV;if(!url||!CLUB)return;const list=[...db.entries()].filter(([p])=>!p.startsWith("blobs/"));let n=0,bad=0;
+  for(const [p,d] of list){
+    try{const m=RM[p]||[Date.now(),Math.floor(Date.now()/1000)],json=JSON.stringify({p,d:d===undefined?null:d,ts:m[0]}),dt=dTag("r|"+p);
+      if(json.length>PART)continue; // big ones come in from the public relays by themselves
+      await Promise.any(rpool().publish([url],NT.finalizeEvent({kind:REC_KIND,created_at:m[1],tags:[["d",dt],["t",APP_T]],content:enc({b:json})},skB()))).catch(()=>{bad++})}catch(_){bad++}
+    if(++n%25===0)toast(`Copying to the server… ${n} of ${list.length}`);
+  }
+  toast(bad?`Copied ${n-bad} of ${n}. Try "Copy everything" again when the server is reachable`:`All ${n} records are on the server`);
+}
+
 /* ---------- link to developer ----------
    Every company's phones quietly tell the developer about their company (name, admin and its key), encrypted so only
    the developer can read it. If the developer's list is ever lost, signing in as developer brings the companies back. */
@@ -2153,7 +2205,7 @@ function startData(){
     softRender();clearTimeout(trQueue.t);trQueue.t=setTimeout(trQueue,800);
   }));
   unsubs.push(db.collection("customers").onSnapshot(snap=>{S.customers=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.name).sort((a,b)=>(a.name+a.site).localeCompare(b.name+b.site));softRender()}));
-  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac!==false,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,lang:LANG_NAMES[d.lang]?d.lang:"en",logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};
+  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};if(relayMode())useServer(d.server||"");S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac!==false,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,lang:LANG_NAMES[d.lang]?d.lang:"en",server:d.server||"",logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};
     $("#coName").textContent=coTitle();setLogo();softRender()}));
 }
 /* ---------- app updates (see vendor.js) ---------- */

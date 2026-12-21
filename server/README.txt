@@ -1,37 +1,44 @@
-MACADAMS JOB CARDS - TEST SERVER
-================================
+JOB CARDS - COMPANY SERVER
+==========================
 
-This folder is the whole server: it keeps the job cards, the logins and the
-photos, and it is also the admin website. Nothing is sent anywhere else.
+One server per company (or one for several companies - each one only ever sees
+its own information). The company's phones sync through it, and it keeps a full
+copy of everything with a backup every night. Only companies you pair with it
+can use it. The job cards are encrypted on the phones; the server stores them
+but can't read them.
 
-FIRST TIME
-1. Install Node.js (LTS) from https://nodejs.org  - just click Next through the installer.
-2. Double-click "Start Server.bat".
+FIRST TIME (Windows PC)
+1. Install Node.js (the LTS version) from https://nodejs.org - click Next
+   through the installer.
+2. Unzip this folder somewhere it can stay, e.g. C:\JobCardsServer
+3. Double-click "Start Server.bat".
    If Windows Firewall asks, tick "Private networks" and click "Allow access".
-3. The black window shows two kinds of address:
-      On this PC:       http://localhost:8080
-      Phones on Wi-Fi:  http://192.168.x.x:8080   (your numbers will differ)
-4. On the PC, open http://localhost:8080 in Chrome or Edge.
-   Click "Set up the admin account" and choose your name, username and password.
-5. Open the "Technicians" tab and add a technician (name, username, password).
+4. On this PC open http://localhost:8080 in Chrome or Edge and choose a
+   password for the server's page.
 
-ON THE PHONE (same Wi-Fi as the PC)
-6. Open Chrome on the phone and type the "Phones on Wi-Fi" address.
-7. Sign in with the technician's username and password.
-8. Make a job card. Within a few seconds it shows on the PC under "Job cards".
-   (On the PC: Settings > Sync now fetches straight away.)
+ADD A COMPANY
+5. The server's page shows a 6-number pairing code and the server address.
+6. On the company admin's phone: Settings > Company server. Type the server
+   address and the code, then tap "Connect to the server".
+   Everything on the admin's phone is copied to the server, and all of that
+   company's phones start syncing through it by themselves.
+   Each code works once. Press "New code" for the next company.
 
-TRY THIS
-- Switch the phone's Wi-Fi off, make a job card, switch Wi-Fi back on.
-  The card stays on the phone and goes to the PC when the connection is back.
-- In "Technicians", give a tech a new password or switch a login off.
+BACKUPS
+- A backup is made every night at 2am and kept for 30 days, in the
+  "data\backups" folder.
+- "Back up now" makes one straight away. "Download" saves a copy - put it on a
+  USB stick or in Google Drive as well.
+- "Restore from a backup file" puts everything back, e.g. on a new PC.
+  Newer changes are kept.
 
 GOOD TO KNOW
-- Keep the black window open. Closing it stops the server; phones keep working
-  and sync again when it is started.
-- All data is in the "data" folder here. Copy that folder to back it up.
-  Delete it to start again from nothing.
-- The PC's Wi-Fi address can change. If the phone can't connect, check the
-  address in the black window again.
-- This test version runs on your own network only. Reaching it over mobile
-  data needs it on a server with a public address - that is the later step.
+- Keep the black window open. Closing it stops the server. Phones keep working
+  (they also sync through the public relays) and catch up when it's back.
+- Everything is in the "data" folder. Don't delete it.
+- The server also copies in whatever the company's phones sent through the
+  public relays, so nothing is missed while it was off.
+- Phones on the same Wi-Fi reach it at the "Server address on Wi-Fi". To reach
+  it over mobile data the PC needs an address on the internet - ask for the
+  next step when you're ready.
+- The app itself also runs on this PC: http://localhost:8080/app/

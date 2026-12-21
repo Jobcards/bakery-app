@@ -68,6 +68,9 @@ jobs:
             BakeryJobCards.apk
             JobCards.apk
 
+      - name: Pack the company server
+        run: cd server && zip -qr ../JobCardsServer.zip server.js nostr.js public "Start Server.bat" README.txt
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -77,6 +80,7 @@ jobs:
           files: |
             BakeryJobCards.apk
             JobCards.apk
+            JobCardsServer.zip
           make_latest: true
 
       - name: Publish the update for phones

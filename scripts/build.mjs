@@ -14,7 +14,9 @@ cpSync("node_modules/jspdf/dist/jspdf.umd.min.js", "www/lib/jspdf.umd.min.js");
 cpSync("node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.min.js", "www/lib/jspdf.plugin.autotable.min.js");
 await build({ entryPoints: ["src/vendor.js"], bundle: true, minify: true, format: "iife", target: "es2020", outfile: "www/vendor.js", logLevel: "warning" });
 await build({ entryPoints: ["src/fonts.css"], bundle: true, minify: true, outfile: "www/fonts.css", loader: { ".woff2": "file", ".woff": "file" }, assetNames: "fonts/[name]", logLevel: "warning" });
-// the server serves the same app as the admin website
+// the server checks each record's signature with the same code the app uses
+await build({ stdin: { contents: 'export { verifyEvent } from "nostr-tools/pure";', resolveDir: ".", loader: "js" }, bundle: true, minify: true, platform: "node", format: "cjs", target: "node18", outfile: "server/nostr.js", logLevel: "warning" });
+// the server also serves the app, for using it on the PC
 rmSync("server/public", { recursive: true, force: true });
 cpSync("www", "server/public", { recursive: true });
 console.log("Built www/ and server/public/");
