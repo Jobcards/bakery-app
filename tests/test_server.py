@@ -27,11 +27,12 @@ import hashlib
 srv=start(d1,8790,"ws://localhost:7448",{"CLOUDFLARED":FAKECF}); W="ws://localhost:8790"
 try:
     call=web(8790)
-    ok("admin page asks for a server password first",call("/admin/api/status")[1].get("setup"))
-    ok("short password refused",call("/admin/api/setup",{"password":"short"})[0]==400)
-    ok("server password set",call("/admin/api/setup",{"password":"server-pass-1"})[0]==200)
-    other=web(8790); ok("someone else can't see the admin page",other("/admin/api/status")[1].get("signin") and other("/admin/api/backup",{})[0]==401)
-    ok("wrong server password refused",other("/admin/api/signin",{"password":"nope-nope"})[0]==401)
+    ok("the server's page is the app",b"<html" in urllib.request.urlopen("http://localhost:8790/",timeout=5).read()[:300].lower())
+    ok("server controls answer on its own PC",call("/admin/api/status")[1].get("server") is True)
+    rq=urllib.request.Request("http://localhost:8790/admin/api/status",headers={"cf-connecting-ip":"1.2.3.4"})
+    try: urllib.request.urlopen(rq,timeout=5); far=200
+    except urllib.error.HTTPError as e: far=e.code
+    ok("…but not through the internet link",far==403)
     st=call("/admin/api/status")[1]; code=st["code"]; ok("connection code shown (like K7P2-9XMQ)",len(code)==9 and code[4]=="-",code)
     time.sleep(4.5); st=call("/admin/api/status")[1]; ok("internet link started and shown",st["link"]["state"]=="on" and "trycloudflare" in st["link"]["url"],st["link"])
     f=cli("find","ws://localhost:7448"); h=hashlib.sha256(("mjc-srv|"+code.replace("-","")).encode()).hexdigest()[:32]
@@ -62,7 +63,7 @@ try:
     ok("backup file is encrypted data only (no readable job cards)",all('"content"' in l for l in lines[1:]))
     call("/admin/api/company",{"pk":B["pk"],"active":False}); ok("switching a company off stops it",not cli("put",W,B["sk"],"b2")["ok"])
     # restore into a brand new server
-    srv2=start(d2,8791,""); c2=web(8791); c2("/admin/api/setup",{"password":"server-pass-2"})
+    srv2=start(d2,8791,""); c2=web(8791)
     r=c2("/admin/api/restore",raw); ok("restore a backup into a new server",r[0]==200 and r[1]["restored"]==len(lines)-1,r)
     ok("restored server serves the company's records",{"rec1","photo1","old-from-public"}<=set(cli("get","ws://localhost:8791",A["pk"])["ds"]))
     ok("restored server knows the companies (A can keep syncing)",cli("put","ws://localhost:8791",A["sk"],"after-restore")["ok"])

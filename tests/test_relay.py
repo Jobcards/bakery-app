@@ -293,7 +293,7 @@ async def main():
             for _ in range(40):
                 try: return json.loads(op.open(urllib.request.Request("http://localhost:8792"+path,data=json.dumps(body).encode() if body is not None else None,method="POST" if body is not None else "GET"),timeout=10).read())
                 except urllib.error.URLError: time.sleep(0.25)
-        sv("/admin/api/status"); sv("/admin/api/setup",{"password":"server-pass-1"}); code=sv("/admin/api/status")["code"]
+        code=sv("/admin/api/status")["code"]
         await asyncio.sleep(4) # the server posts where it is
         await ap.click("#settingsBtn"); await ap.fill("#srv_code","AAAA-BBBB"); await ap.click("#srvPair"); await ap.wait_for_selector("text=No server found with that code",timeout=30000); ok("an unknown code finds no server",True)
         await ap.fill("#srv_code",code.lower().replace("-"," ")); await shot(ap,"s1_server_pair.png"); await ap.click("#srvPair"); await ap.wait_for_selector("text=records are on the server",timeout=60000)
@@ -305,6 +305,13 @@ async def main():
         await sp.click("#tabList"); await sp.click("#fab"); await sp.fill("#f_customer","Server Test Bakery"); await sp.click("#saveBottom"); await sp.wait_for_selector("#pdfOne"); await synced(sp)
         await asyncio.sleep(2); ok("a new job card lands on the server",sv("/admin/api/status")["records"]>before)
         r=sv("/admin/api/backup",{}); ok("server backup made",r and r["name"].endswith(".jobcards.gz"))
+        # on the server's own PC: the server's page is the app; the company admin signs in and gets a Server tab
+        pctx=await b.new_context(viewport={"width":1100,"height":860}); pc=await pctx.new_page(); pc.on("pageerror",lambda e:errors.append(str(e)))
+        await pc.goto("http://localhost:8792/?relay=ws://localhost:7447"); await login(pc,"zspadmin","zsp-7777"); await pc.wait_for_selector("#tabServer:not([hidden])",timeout=30000)
+        ok("on the server PC the admin gets a Server tab, one window",await pc.title()=="Workforce")
+        await pc.click("#tabServer"); await pc.wait_for_selector("text=is on this server",timeout=20000); await shot(pc,"s2_server_tab.png")
+        t0=sv("/admin/api/status")["lastBackup"]; await asyncio.sleep(0.05); await pc.click("#pcBackup"); await pc.wait_for_selector("text=Backup made",timeout=20000); ok("back up from the Server tab",sv("/admin/api/status")["lastBackup"]>t0)
+        ok("techs don't get the Server tab",await sp.locator("#tabServer:not([hidden])").count()==0)
     finally: srv.terminate()
     await b.close()
 relay=subprocess.Popen(["node",os.path.join(HERE,"relay.js"),"7447"],stdout=subprocess.DEVNULL)

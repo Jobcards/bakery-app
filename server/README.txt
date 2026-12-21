@@ -7,15 +7,13 @@ Nothing else to install. If Windows says "Windows protected your PC", click
 
 The server then:
 - starts by itself whenever the PC starts (in the background, no window)
-- opens its page the first time, where you choose a password for it
-- shows a connection code, like K7P2-9XMQ
+- puts "Workforce" on the desktop: it opens the app in its own window
 
-On the company admin's phone: Job Cards app > Settings > Company server, type
-the code, tap Connect. Done. The company's phones sync through this PC from
+Open Workforce and sign in with the company admin login. The company joins
+this server by itself. The Server tab has the backups. The company's phones sync through this PC from
 anywhere (Wi-Fi or mobile data) and everything is kept here and backed up every
 night. Only companies that connected with a code can use it.
 
-To open the server's page later: double-click "Job Cards Server" on the desktop.
 
 Keep the PC switched on and set it not to go to sleep. While it's off, the
 phones keep working and the server catches up when it's back.

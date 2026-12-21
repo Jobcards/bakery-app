@@ -10,7 +10,8 @@
 //  - The data is end-to-end encrypted by the phones. This server stores it but can't read it.
 //  - Backups: one every night, kept 30 days, plus "Back up now". A backup file can be copied anywhere (USB, Google
 //    Drive) and put back with "Restore".
-//  - The admin page is at http://localhost:8080 on this PC. The app itself is at http://localhost:8080/app/
+//  - On this PC, http://localhost:8080 is the app itself. Sign in as the company admin: the company joins this server
+//    by itself, and the server's controls (backups, connection code) are under the Server tab.
 // Everything is kept in the "data" folder next to this file.
 "use strict";
 const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto"), os = require("os"), zlib = require("zlib");
@@ -202,8 +203,12 @@ setInterval(() => { const d = new Date(); if (d.getHours() === 2 && Date.now() -
 if (!cfg.lastBackup || Date.now() - cfg.lastBackup > 26 * 3600e3) setTimeout(() => { if (idx.size) backupNow("catching up"); }, 60e3);
 
 // ---------- admin page ----------
-const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString("hex");
-function signedIn(req) { const m = /(?:^|;\s*)jcs=([a-f0-9]{64})/.exec(req.headers.cookie || ""); return !!(m && cfg.sessions[m[1]]); }
+// the server's controls only answer on this PC itself (not through the internet link). Inside the app they show
+// once a company admin has signed in, so there's no separate server password.
+function onThisPC(req) {
+  const a = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+  return (a === "127.0.0.1" || a === "::1") && !req.headers["cf-connecting-ip"] && !req.headers["cf-ray"] && !req.headers["x-forwarded-for"];
+}
 const send = (res, code, obj, h) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store", ...(h || {}) }); res.end(JSON.stringify(obj)); };
 function body(req, max) {
   return new Promise((ok, no) => { const c = []; let n = 0; req.on("data", d => { n += d.length; if (n > max) { no(new Error("too big")); req.destroy(); } else c.push(d); }); req.on("end", () => ok(Buffer.concat(c))); req.on("error", no); });
@@ -211,29 +216,23 @@ function body(req, max) {
 const companyCounts = () => { const n = {}; for (const m of idx.values()) n[m.pubkey] = (n[m.pubkey] || 0) + 1; return n; };
 async function admin(req, res, url) {
   const p = url.pathname, m = req.method;
+  if (!onThisPC(req)) return send(res, 403, { error: "Only on the server's own PC" });
   if (p === "/admin/api/status" && m === "GET") {
-    if (!cfg.admin) return send(res, 200, { setup: true });
-    if (!signedIn(req)) return send(res, 200, { signin: true });
     const n = companyCounts(), files = fs.readdirSync(BAK).filter(x => x.endsWith(".jobcards.gz")).sort().reverse();
     if (Date.now() - pairAt > 7 * 864e5) setCode();
-    return send(res, 200, { code: pairCode, link: LINK, addresses: addresses(), companies: cfg.companies.map(c => ({ ...c, records: n[c.pk] || 0 })), records: idx.size,
+    return send(res, 200, { server: true, pk: getPublicKey(Buffer.from(cfg.sk, "hex")), urls: phoneUrls(), local: `ws://localhost:${PORT}`, code: pairCode, link: LINK, addresses: addresses(), companies: cfg.companies.map(c => ({ ...c, records: n[c.pk] || 0 })), records: idx.size,
       backups: files.map(f => ({ name: f, size: fs.statSync(path.join(BAK, f)).size })), lastBackup: cfg.lastBackup || 0, mirror: MR.status, started: stats.started });
   }
-  if (p === "/admin/api/setup" && m === "POST") {
-    if (cfg.admin) return send(res, 409, { error: "There is already a server password. Sign in instead" });
-    const b = JSON.parse((await body(req, 1e4)).toString() || "{}"); const pw = String(b.password || "");
-    if (pw.length < 8) return send(res, 400, { error: "Use a password of 8 or more characters" });
-    const salt = crypto.randomBytes(16).toString("hex"); cfg.admin = { salt, hash: hashPw(pw, salt) };
-    const tok = crypto.randomBytes(32).toString("hex"); cfg.sessions[tok] = Date.now(); saveCfg();
-    return send(res, 200, {}, { "Set-Cookie": `jcs=${tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+  // a company admin signed in to the app on this PC: the company joins this server without a code
+  if (p === "/admin/api/pairlocal" && m === "POST") {
+    let e; try { e = JSON.parse((await body(req, 1e5)).toString()); } catch (_) {}
+    if (!e || !verifyEvent(e) || !e.tags.some(t => t[0] === "t" && t[1] === "mjc-pair") || Math.abs(e.created_at - Date.now() / 1000) > 900) return send(res, 400, { error: "Bad request" });
+    let name = ""; try { name = String(JSON.parse(e.content).name || "").slice(0, 80); } catch (_) {}
+    const had = cfg.companies.find(c => c.pk === e.pubkey);
+    if (had) { had.name = name || had.name; had.active = true; } else cfg.companies.push({ pk: e.pubkey, name: name || "Company", at: Date.now(), active: true });
+    saveCfg(); log(`Company joined on this PC: ${name || e.pubkey.slice(0, 12)}`); mirrorRestart(); announce();
+    return send(res, 200, { pk: getPublicKey(Buffer.from(cfg.sk, "hex")), urls: phoneUrls(), local: `ws://localhost:${PORT}` });
   }
-  if (p === "/admin/api/signin" && m === "POST") {
-    const b = JSON.parse((await body(req, 1e4)).toString() || "{}");
-    if (!cfg.admin || !crypto.timingSafeEqual(Buffer.from(hashPw(b.password || "", cfg.admin.salt)), Buffer.from(cfg.admin.hash))) { await new Promise(r => setTimeout(r, 800)); return send(res, 401, { error: "Wrong password" }); }
-    const tok = crypto.randomBytes(32).toString("hex"); cfg.sessions[tok] = Date.now(); saveCfg();
-    return send(res, 200, {}, { "Set-Cookie": `jcs=${tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
-  }
-  if (!signedIn(req)) return send(res, 401, { error: "Sign in" });
   if (p === "/admin/api/backup" && m === "POST") return send(res, 200, { name: backupNow("by hand") });
   if (p.startsWith("/admin/backups/") && m === "GET") {
     const f = path.basename(decodeURIComponent(p.slice(15))); const full = path.join(BAK, f);
@@ -300,56 +299,23 @@ function serveFile(res, rel, root) {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://x"), p = decodeURIComponent(url.pathname);
   if (p.startsWith("/admin/")) return admin(req, res, url).catch(e => { if (!res.headersSent) send(res, 500, { error: "Server error" }); console.error(e); });
-  if (p === "/" || p === "/index.html") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }); return res.end(ADMIN_HTML); }
+
   if ((req.headers.accept || "").includes("application/nostr+json")) { res.writeHead(200, { "Content-Type": "application/nostr+json", "Access-Control-Allow-Origin": "*" }); return res.end(JSON.stringify({ name: "Job Cards company server", software: "jobcards-server", supported_nips: [1, 11] })); }
   if (p === "/app" ) { res.writeHead(302, { Location: "/app/" }); return res.end(); }
   if (p.startsWith("/app/")) return serveFile(res, p.slice(4), PUB);
-  res.writeHead(404, { "Content-Type": "text/plain" }); res.end("Not found");
+  serveFile(res, p, PUB); // the app itself is the server's page
 });
 server.on("upgrade", (req, socket) => { if ((req.headers.upgrade || "").toLowerCase() === "websocket") wsAccept(req, socket); else socket.destroy(); });
 server.listen(PORT, HOST, () => {
   const a = addresses();
   console.log("\nJob Cards company server is running.\n");
-  console.log(`  Admin page on this PC:   ${a.local}`);
+  console.log(`  Open on this PC:         ${a.local}`);
   for (const w of a.wifi) console.log(`  Server address on Wi-Fi: ${w}`);
   console.log(`\n  Companies on this server: ${cfg.companies.length}   Records kept: ${idx.size}`);
   console.log(`  Connection code: ${pairCode}  (type it in the app: Settings > Company server)`);
   if (typeof WebSocket !== "function") console.log("\n  Note: this Node.js is too old to copy in from the public relays. Install the LTS version from nodejs.org.");
   console.log("\nLeave this window open. Close it to stop the server.\n");
   mirrorRestart(); startLink(); setTimeout(announce, 3000);
-  if (IS_EXE && process.env.JCS_OPEN !== "0" && !cfg.admin) require("child_process").exec(`start "" "http://localhost:${PORT}"`); // first run: open the page
 });
-server.on("error", e => { if (e.code === "EADDRINUSE") { console.log("The server is already running on this PC. Opening its page…"); if (IS_EXE) require("child_process").exec(`start "" "http://localhost:${PORT}"`); setTimeout(() => process.exit(0), 1500); } else throw e; });
+server.on("error", e => { if (e.code === "EADDRINUSE") { console.log("The server is already running on this PC."); setTimeout(() => process.exit(0), 500); } else throw e; });
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));
-
-const ADMIN_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Job Cards server</title>
-<style>body{font:15px/1.45 system-ui,Segoe UI,Arial,sans-serif;margin:0;background:#F2F4F8;color:#1B2333}header{background:#23335D;color:#fff;padding:18px 24px}h1{margin:0;font-size:20px}main{max-width:860px;margin:0 auto;padding:18px}
-section{background:#fff;border:1px solid #DDE3EC;border-radius:12px;padding:16px 18px;margin:0 0 14px}h2{font-size:16px;margin:0 0 8px}.code{font:700 34px/1 ui-monospace,Consolas,monospace;letter-spacing:6px;color:#23335D}.mono{font-family:ui-monospace,Consolas,monospace}
-button,.btn{font:inherit;font-weight:600;background:#23335D;color:#fff;border:0;border-radius:9px;padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block}button.plain{background:#E9EDF4;color:#23335D}
-table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px 6px;border-top:1px solid #EEF1F6;font-size:14px}.hint{color:#5B6577;font-size:13.5px}input{font:inherit;padding:9px 10px;border:1.5px solid #CBD3E1;border-radius:9px;width:260px}.err{color:#AF3131}.ok{color:#1E7A46}</style></head>
-<body><header><h1>Job Cards company server</h1></header><main id="m">Loading…</main>
-<script>
-const $=s=>document.querySelector(s),api=async(p,o)=>{const r=await fetch(p,o);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Error");return j};
-const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const kb=n=>n>1e6?(n/1e6).toFixed(1)+" MB":Math.ceil(n/1e3)+" KB",when=t=>t?new Date(t).toLocaleString():"never";
-async function load(){const s=await api("/admin/api/status");
- if(s.setup)return $("#m").innerHTML=\`<section><h2>Choose a password for this server</h2><p class="hint">Only for this admin page. Keep it safe.</p><input id="pw" type="password" placeholder="8 or more characters"> <button id="go">Save</button> <span id="e" class="err"></span></section>\`,$("#go").onclick=()=>api("/admin/api/setup",{method:"POST",body:JSON.stringify({password:$("#pw").value})}).then(load).catch(e=>$("#e").textContent=e.message);
- if(s.signin)return $("#m").innerHTML=\`<section><h2>Sign in</h2><input id="pw" type="password" placeholder="Server password"> <button id="go">Sign in</button> <span id="e" class="err"></span></section>\`,$("#go").onclick=()=>api("/admin/api/signin",{method:"POST",body:JSON.stringify({password:$("#pw").value})}).then(load).catch(e=>$("#e").textContent=e.message);
- const net=s.link.state==="on"?'<span class="ok">● Online: phones can reach this server from anywhere</span>':s.link.state==="starting"?'<span>● Connecting to the internet…</span>':s.addresses.wifi.length?'<span>● Phones on this Wi-Fi only</span>':'<span class="err">● Phones cannot reach this server yet</span>';
- $("#m").innerHTML=\`<section><h2>Connect a company</h2><p>\${net}</p><p class="hint">On the company admin's phone, open the Job Cards app and go to <b>Settings &gt; Company server</b>. Type this code and tap <b>Connect</b>. That's all: the company's phones then sync through this server and everything is kept and backed up here.</p>
-  <div class="code" id="code">\${s.code}</div><p class="hint">Each code works for one company. A new one appears after it's used.</p><button class="plain" id="nc">New code</button></section>
- <section><h2>Companies on this server</h2>\${s.companies.length?\`<table><tr><th>Company</th><th>Records kept</th><th>Since</th><th></th></tr>\${s.companies.map(c=>\`<tr><td>\${esc(c.name)}\${c.active===false?' <span class="err">(switched off)</span>':""}</td><td>\${c.records}</td><td>\${new Date(c.at).toLocaleDateString()}</td><td><button class="plain" data-pk="\${c.pk}" data-on="\${c.active===false}">\${c.active===false?"Switch on":"Switch off"}</button></td></tr>\`).join("")}</table>\`:'<p class="hint">None yet.</p>'}
-  <p class="hint">A switched-off company's phones keep working through the public relays, but nothing new is kept here.</p></section>
- <section><h2>Backups</h2><p>Last backup: <b>\${when(s.lastBackup)}</b>. A backup is made every night at 2am and kept for 30 days. The data in it is encrypted by the phones.</p>
-  <p><button id="bk">Back up now</button> <label class="btn plain" style="background:#E9EDF4;color:#23335D">Restore from a backup file<input id="rs" type="file" accept=".gz" hidden></label> <span id="bm"></span></p>
-  <p class="hint">To keep a copy somewhere else, download a backup and save it on a USB stick or in Google Drive.</p>
-  \${s.backups.length?\`<table>\${s.backups.map(b=>\`<tr><td class="mono">\${esc(b.name)}</td><td>\${kb(b.size)}</td><td><a class="btn plain" style="background:#E9EDF4;color:#23335D" href="/admin/backups/\${encodeURIComponent(b.name)}">Download</a></td></tr>\`).join("")}</table>\`:""}</section>
- <section><h2>Status</h2><p>Records kept: <b>\${s.records}</b>. Running since \${when(s.started)}.</p><p class="hint">Copying from public relays: \${Object.entries(s.mirror).map(([u,v])=>esc(u.replace("wss://",""))+" "+v).join(", ")||"–"}</p>
-  <p class="hint">Use the app on this PC: <a href="/app/">open Job Cards</a></p></section>\`;
- $("#nc").onclick=()=>api("/admin/api/newcode",{method:"POST"}).then(load);
- $("#bk").onclick=async()=>{$("#bm").textContent="Backing up…";try{await api("/admin/api/backup",{method:"POST"});load()}catch(e){$("#bm").textContent=e.message}};
- $("#rs").onchange=async e=>{const f=e.target.files[0];if(!f||!confirm("Put back everything in "+f.name+"? Newer changes are kept."))return;$("#bm").textContent="Restoring…";try{const r=await api("/admin/api/restore",{method:"POST",body:f});$("#bm").innerHTML='<span class="ok">'+r.restored+' records put back</span>';setTimeout(load,1500)}catch(x){$("#bm").innerHTML='<span class="err">'+esc(x.message)+'</span>'}};
- document.querySelectorAll("[data-pk]").forEach(b=>b.onclick=()=>{if(b.dataset.on!=="true"&&!confirm("Switch this company off on this server?"))return;api("/admin/api/company",{method:"POST",body:JSON.stringify({pk:b.dataset.pk,active:b.dataset.on==="true"})}).then(load)});
-}
-load().catch(e=>$("#m").textContent=e.message);setInterval(()=>{if(!document.querySelector("input:focus"))load().catch(()=>{})},15000);
-</script></body></html>`;
