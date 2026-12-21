@@ -204,6 +204,26 @@ async def main():
     # developer gives a company admin a new password, and switches the other company off
     await dev.click(".member:has-text('Zululand') [data-editco]"); await dev.fill("#c_adminPass","zsp-9999"); await dev.fill("#c_ownName","Owner Olga"); await dev.fill("#c_ownPhone","+27 82 555 1234"); await dev.fill("#c_ownEmail","olga@zsp.test"); await dev.click("#coSave"); await dev.wait_for_selector("text=Company saved",timeout=30000)
     await dev.wait_for_selector(".member:has-text('Zululand'):has-text('Owner: Owner Olga')",timeout=20000); ok("owner details show on the developer's company list",await dev.locator(".member:has-text('Zululand') a[href='tel:+27825551234']").count()==1)
+    # developer bills companies for the app: own rate per user per month, VAT only when ticked
+    await dev.click("[data-devtab='bill']"); await dev.wait_for_selector("#billSetOpen",timeout=10000)
+    await dev.click("#billSetOpen"); await dev.fill("#b_details","1 Test Road, Richards Bay"); await dev.fill("#b_bank","FNB 123456"); await dev.click("#billSetSave"); await dev.wait_for_selector("#billMonth",timeout=10000)
+    zrow=".member:has([data-billrate]):has-text('Zululand')"
+    await dev.wait_for_function("()=>[...document.querySelectorAll('.member')].some(m=>/Zululand/.test(m.innerText)&&/\\d+ users?/.test(m.innerText))",timeout=40000)
+    nusers=int(await dev.eval_on_selector(zrow+" [data-billusers]","e=>e.value")); ok("billing counts the company's users",nusers>=2)
+    await dev.fill(zrow+" [data-billrate]","80"); await dev.press(zrow+" [data-billrate]","Tab"); await dev.wait_for_selector("text=Rate saved",timeout=10000)
+    await dev.wait_for_selector(zrow+" [data-billmake]:not([disabled])",timeout=10000); await dev.click(zrow+" [data-billmake]"); await dev.wait_for_selector("text=WF-0001 created",timeout=10000)
+    ok("invoice made at the company's own rate, no VAT",await dev.locator(".member:has-text('WF-0001'):has-text('"+("R {:,.2f}".format(nusers*80)).replace(","," ")+"')").count()>=1 and await dev.locator(".member:has-text('WF-0001'):has-text('incl. VAT')").count()==0)
+    await dev.click("#billSetOpen"); await dev.check("#b_vat"); await dev.fill("#b_vatNo","4999999999"); await dev.click("#billSetSave"); await dev.wait_for_selector("#billMonth",timeout=10000)
+    await dev.click(zrow+" [data-billmake]"); await dev.wait_for_selector("text=WF-0002 created",timeout=10000)
+    ok("with VAT ticked the next invoice adds VAT",await dev.locator(".member:has-text('WF-0002'):has-text('incl. VAT')").count()==1)
+    pdfok=await dev.evaluate("()=>{const v=S.devInvoices.find(x=>x.no==='WF-0002');const d=billPdfDoc(v);return d.getNumberOfPages()===1&&d.output().includes('TAX INVOICE')}")
+    ok("billing invoice PDF builds on one page as a tax invoice",pdfok)
+    await shot(dev,"b_devbill.png")
+    pdfb64=await dev.evaluate("()=>{const v=S.devInvoices.find(x=>x.no==='WF-0002');return billPdfDoc(v).output('datauristring').split(',')[1]}")
+    import base64
+    if SHOTS: open(os.path.join(SHOTS,"b_devbill.pdf"),"wb").write(base64.b64decode(pdfb64))
+    await dev.click(".member:has-text('WF-0001') [data-billpaid]"); await dev.wait_for_selector(".member:has-text('WF-0001'):has-text('Paid')",timeout=10000); ok("billing invoice marked paid",True)
+    await dev.click("[data-devtab='co']"); await dev.wait_for_selector("#addCo",timeout=10000)
     await admin.wait_for_selector("#l_user",timeout=40000)
     ok("sign-in screen is neutral: app name, no company or Macadams logo",await admin.eval_on_selector("#coBadge","e=>e.hidden") and await admin.eval_on_selector("#macBadge","e=>e.hidden") and not await admin.eval_on_selector("#appBadge","e=>e.hidden") and await admin.inner_text("#coName")=="Job Cards")
     await shot(admin,"s_signin.png")

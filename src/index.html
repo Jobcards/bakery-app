@@ -570,6 +570,17 @@ document.addEventListener("click",e=>{
   if(t.id==="bbBack"){S.bb=null;render();return}
   if(t.id==="bbLoad"){loadBB();return}
   if(t.id==="addCo"){S.coForm={mode:"add",depts:[]};render();return}
+  if(t.dataset.devtab){S.devTab=t.dataset.devtab;S.billSet=false;render();if(S.devTab==="bill")countBillUsers();return}
+  if(t.id==="billSetOpen"){S.billSet=true;render();return}
+  if(t.id==="billSetCancel"){S.billSet=false;render();return}
+  if(t.id==="billCount"){S.billUsers={};render();countBillUsers(true);return}
+  if(t.dataset.billmake){t.disabled=true;makeBillInvoice(t.dataset.billmake).catch(err=>{console.error(err);toast("Couldn't create the invoice. Try again");t.disabled=false});return}
+  if(t.dataset.billpdf){billPdf(t.dataset.billpdf,"share",t);return}
+  if(t.dataset.billprint){billPdf(t.dataset.billprint,"print",t);return}
+  if(t.dataset.billpaid){const v=(S.devInvoices||[]).find(x=>x.id===t.dataset.billpaid);if(v)db.doc("devInvoices/"+v.id).update({status:v.status==="paid"?"unpaid":"paid",paidAt:v.status==="paid"?0:Date.now()}).then(()=>toast(v.status==="paid"?"Marked unpaid":"Marked paid"));return}
+  if(t.dataset.billdel){S.billDel=t.dataset.billdel;render();return}
+  if(t.dataset.billdelno){S.billDel=null;render();return}
+  if(t.dataset.billdelyes){const id=t.dataset.billdelyes;S.billDel=null;db.doc("devInvoices/"+id).delete().then(()=>{toast("Invoice deleted");render()});return}
   if(t.dataset.codept){const l=t.dataset.codept,d=S.coForm.depts||(S.coForm.depts=[]),i=d.indexOf(l);if(i>-1)d.splice(i,1);else d.push(l);t.setAttribute("aria-pressed",i<0);return}
   if(t.id==="c_deptAdd"){const el=$("#c_deptNew"),l=el.value.replace(/,/g," ").trim();if(!l)return;keepCoInputs();const d=S.coForm.depts||(S.coForm.depts=[]);if(!d.includes(l))d.push(l);S.coForm.co={...(S.coForm.co||{}),depts:[...new Set([...(S.coForm.co?.depts||[]),l])]};render();return}
   if(t.id==="cancelCo"){S.coForm=null;render();return}
@@ -663,6 +674,10 @@ document.addEventListener("input",e=>{
   else if(e.target.dataset.asgq){const c=document.querySelector(`[data-asg="${e.target.dataset.asgq}"]`);if(c)c.checked=(parseInt(e.target.value)||0)>0}
 });
 document.addEventListener("change",e=>{
+  {const t=e.target;
+  if(t.dataset?.billrate!=null){const id=t.dataset.billrate,v=Math.max(0,+t.value||0);db.doc("companies/"+id).update({billRate:v}).then(()=>{toast("Rate saved");render()});return}
+  if(t.dataset?.billusers!=null){(S.billUsers||(S.billUsers={}))[t.dataset.billusers]=Math.max(0,Math.floor(+t.value||0));render();return}
+  if(t.id==="billMonth"){S.billMonth=t.value||thisMonth();render();return}}
   if(S.bb&&["bbWho","bbKind","bbDays"].includes(e.target.id)){const v=e.target.value;if(e.target.id==="bbWho")S.bb.who=v;else if(e.target.id==="bbKind")S.bb.kind=v;else{S.bb.days=+v;loadBB();return}render();return}
   const id=e.target.id;
   if(id==="c_logo"&&e.target.files[0]){pickCoLogo(e.target.files[0]);e.target.value="";return}
@@ -677,7 +692,7 @@ document.addEventListener("change",e=>{
   if(id==="logoIn"&&e.target.files[0]){uploadLogo(e.target.files[0]);e.target.value="";return}
   if(id==="r_from"||id==="r_to"||id==="r_tech"){S.rep[id.slice(2)]=e.target.value;render()}
 });
-document.addEventListener("submit",e=>{e.preventDefault();if(e.target.id==="partForm")savePart();else if(e.target.id==="jobForm")saveCard();else if(e.target.id==="setForm")saveSettings();else if(e.target.id==="loginForm")doLogin();else if(e.target.id==="devResetForm")doDevReset();else if(e.target.id==="forgotForm")askNewPassword();else if(e.target.id==="setupForm")doSetup();else if(e.target.id==="teamForm")saveTeam();else if(e.target.id==="invForm")saveInvoice();else if(e.target.id==="coForm")saveCompany()});
+document.addEventListener("submit",e=>{e.preventDefault();if(e.target.id==="partForm")savePart();else if(e.target.id==="jobForm")saveCard();else if(e.target.id==="setForm")saveSettings();else if(e.target.id==="loginForm")doLogin();else if(e.target.id==="devResetForm")doDevReset();else if(e.target.id==="forgotForm")askNewPassword();else if(e.target.id==="setupForm")doSetup();else if(e.target.id==="teamForm")saveTeam();else if(e.target.id==="invForm")saveInvoice();else if(e.target.id==="coForm")saveCompany();else if(e.target.id==="billSetForm")saveBillSettings().catch(()=>toast("Couldn't save. Try again"))});
 
 /* ---------- form ---------- */
 const FIELD_NAMES={jobType:"job type",dept:"department",partsNeeded:"parts needed",km:"km",signName:"signed by",serviceCo:"service company",jobNo:"job number",date:"date",timeIn:"time in",timeOut:"time out",customer:"customer",site:"site",contact:"contact",custRef:"order no.",equipment:"equipment",model:"model",serial:"serial",fault:"fault",work:"work done",parts:"parts",notes:"notes"};
@@ -1223,12 +1238,97 @@ function devView(){
       <p class="hint">The company admin signs in with this, then adds the company's own technicians.</p>
     </fieldset></div>
     ${add?"":`<div><button class="btn${c.active===false?"":" danger"}" id="coToggle" type="button">${c.active===false?"Switch this company back on":"Switch this company off"}</button></div>`}</form>`}
+  if(S.devTab==="bill")return S.billSet?devBillView():`<div class="stack">${devTabs()}${devBillView()}</div>`;
   const list=[...S.companies].sort((a,b)=>(a.name||"").localeCompare(b.name||""));
-  return `<div class="stack">${pwReqBanner()}<div class="row" style="justify-content:space-between;align-items:center"><span class="hint">${list.length} compan${list.length===1?"y":"ies"}</span><button class="btn primary" id="addCo" type="button">${ic("plus")}Add company</button></div>
+  return `<div class="stack">${devTabs()}${pwReqBanner()}<div class="row" style="justify-content:space-between;align-items:center"><span class="hint">${list.length} compan${list.length===1?"y":"ies"}</span><button class="btn primary" id="addCo" type="button">${ic("plus")}Add company</button></div>
     ${list.length?list.map(c=>`<div class="member${c.active===false?" off":""}"><div class="who">${c.logoThumb?`<img class="cothumb" src="${esc(c.logoThumb)}" alt="">`:""}<b>${esc(c.name)}</b>${c.ownName||c.ownPhone||c.ownEmail?`<span>Owner: ${[c.ownName&&esc(c.ownName),c.ownPhone&&`<a href="tel:${esc(c.ownPhone.replace(/[^+\d]/g,""))}">${esc(c.ownPhone)}</a>`,c.ownEmail&&`<a href="mailto:${esc(c.ownEmail)}">${esc(c.ownEmail)}</a>`].filter(Boolean).join(" · ")}</span>`:`<span class="hint">Owner: not added yet. Tap Edit to add</span>`}${c.ownNotes?`<span class="hint" style="white-space:pre-line">${esc(c.ownNotes)}</span>`:""}<span>Admin: ${esc(c.adminName)} (${esc(c.adminUser)})</span><span>${c.showMac===true?"With the Macadams logo":"Own logo only"}, ${c.currency||"ZAR"}, ${[c.quotes&&"quotes",c.invoicing&&"invoices"].filter(Boolean).join(" and ")||"no quotes or invoices"}</span></div>
       ${c.active===false?`<span class="pill s-open">Switched off</span>`:`<span class="pill s-done">Active</span>`}<div class="row"><button class="btn icon-btn" type="button" data-editco="${esc(c.id)}">${ic("edit")}Edit</button><button class="btn icon-btn" type="button" data-shareco="${esc(c.id)}">${ic("share")}App link</button><button class="btn icon-btn" type="button" data-bbco="${esc(c.id)}">Black box</button>${S.coOff===c.id?`<span class="hint" style="align-self:center">Switch ${esc(c.name)} off?</span><button class="btn icon-btn danger" type="button" data-cooffyes="${esc(c.id)}">Switch off</button><button class="btn icon-btn" type="button" data-cooffno="1">Keep on</button>`:c.active===false?`<button class="btn icon-btn" type="button" data-coon="${esc(c.id)}">Switch on</button>`:`<button class="btn icon-btn danger" type="button" data-cooff="${esc(c.id)}">Switch off</button>`}</div></div>`).join("")
     :`<div class="empty"><h2>No companies yet</h2><p>Add each company with its details and an admin login. Each company only ever sees its own job cards.</p></div>`}</div>`;
 }
+/* ---------- Developer: billing companies for the app ----------
+   Each company has its own rate per user per month. Invoices come from the developer's own business (set once),
+   with VAT added only when its box is ticked. Kept in the developer space: companies never see them. */
+const DB0={name:"Smarties Designing",details:"",bank:"",vat:false,vatNo:"",vatRate:15,prefix:"WF-",nextNo:1,terms:"Payment due within 7 days."};
+const devBill=()=>({...DB0,...(S.devBill||{})});
+const ZAR=n=>money(n,"ZAR");
+const monthLbl=m=>{try{const [y,mo]=m.split("-");return new Date(+y,+mo-1,1).toLocaleDateString("en-ZA",{month:"long",year:"numeric"})}catch(_){return m}};
+const thisMonth=()=>new Date().toLocaleDateString("en-CA").slice(0,7);
+function devTabs(){const t=S.devTab||"co";return `<div class="chips"><button type="button" class="chip" data-devtab="co" aria-pressed="${t==="co"}">Companies</button><button type="button" class="chip" data-devtab="bill" aria-pressed="${t==="bill"}">Billing</button></div>`}
+function devBillView(){
+  const B=devBill(),m=S.billMonth||(S.billMonth=thisMonth()),cos=[...S.companies].filter(c=>c.active!==false).sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+  const U=S.billUsers||{},inv=[...(S.devInvoices||[])].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  if(S.billSet)return `<form id="billSetForm" class="stack" novalidate><div class="formbar"><button class="btn icon-btn" id="billSetCancel" type="button">Cancel</button><b>Your business</b><button class="btn primary" type="submit" id="billSetSave">Save</button></div>
+    <div class="section"><fieldset><legend>On your invoices</legend>
+      <label>Business name<input id="b_name" value="${esc(B.name)}"></label>
+      <label>Business details<textarea id="b_details" rows="5" placeholder="One per line: address, phone, email, reg number">${esc(B.details)}</textarea></label>
+      <label>Banking details<textarea id="b_bank" rows="3" placeholder="Bank, account name, account number, branch code">${esc(B.bank)}</textarea></label>
+      <label>Payment terms<input id="b_terms" value="${esc(B.terms)}"></label>
+      <label class="check"><input type="checkbox" id="b_vat" ${B.vat?"checked":""}><span>Add VAT to invoices</span></label>
+      <label>VAT number<input id="b_vatNo" value="${esc(B.vatNo)}" placeholder="Only shown when VAT is ticked"></label>
+      <label>VAT rate (%)<input id="b_vatRate" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(String(B.vatRate))}"></label>
+      <div class="row"><label style="flex:1">Invoice number starts with<input id="b_prefix" value="${esc(B.prefix)}"></label><label style="flex:1">Next number<input id="b_next" type="number" min="1" value="${esc(String(B.nextNo))}"></label></div>
+    </fieldset></div></form>`;
+  const rows=cos.map(c=>{const n=U[c.id],rate=+c.billRate||0,amt=(typeof n==="number"?n:0)*rate,done=inv.find(v=>v.coId===c.id&&v.month===m);
+    return `<div class="member"><div class="who"><b>${esc(c.name)}</b><span>${typeof n==="number"?`${n} user${n===1?"":"s"}`:n===null?"Couldn't count users. Type the number":"Counting users…"}${rate?` × ${ZAR(rate)} = <b>${ZAR(amt)}</b>`:""}${B.vat&&rate?" + VAT":""}</span>${done?`<span class="hint">Invoiced for ${esc(monthLbl(m))}: ${esc(done.no)}</span>`:""}</div>
+      <div class="row" style="align-items:flex-end"><label style="flex:1">Rate per user / month (R)<input type="number" inputmode="decimal" min="0" step="1" data-billrate="${esc(c.id)}" value="${rate||""}" placeholder="e.g. 80"></label><label style="flex:1">Users<input type="number" inputmode="numeric" min="0" step="1" data-billusers="${esc(c.id)}" value="${typeof n==="number"?n:""}"></label></div>
+      <div class="row"><button class="btn primary icon-btn" type="button" data-billmake="${esc(c.id)}" ${rate?"":"disabled"}>${ic("plus")}${done?"Invoice again":"Create invoice"}</button></div></div>`}).join("");
+  const list=inv.length?inv.map(v=>`<div class="member"><div class="who"><b>${esc(v.no)} · ${esc(v.coName)}</b><span>${esc(monthLbl(v.month))} · ${v.qty} user${v.qty===1?"":"s"} × ${ZAR(v.rate)} · <b>${ZAR(v.total)}</b>${v.vat?" incl. VAT":""}</span></div>
+      <span class="pill ${v.status==="paid"?"s-done":"s-open"}">${v.status==="paid"?"Paid":"Unpaid"}</span>
+      <div class="row"><button class="btn icon-btn" type="button" data-billpdf="${esc(v.id)}">${ic("share")}Send PDF</button><button class="btn icon-btn" type="button" data-billprint="${esc(v.id)}">${ic("print")}Print</button><button class="btn icon-btn" type="button" data-billpaid="${esc(v.id)}">${v.status==="paid"?"Mark unpaid":"Mark paid"}</button>${S.billDel===v.id?`<button class="btn icon-btn danger" type="button" data-billdelyes="${esc(v.id)}">Delete ${esc(v.no)}</button><button class="btn icon-btn" type="button" data-billdelno="1">Keep</button>`:`<button class="btn icon-btn danger" type="button" data-billdel="${esc(v.id)}">Delete</button>`}</div></div>`).join(""):`<p class="hint">No invoices yet.</p>`;
+  const owed=inv.filter(v=>v.status!=="paid").reduce((a,v)=>a+(+v.total||0),0);
+  return `<div class="stack" id="devBill">
+    <div class="section"><div class="row" style="justify-content:space-between;align-items:center"><div style="display:flex;flex-direction:column;gap:2px"><b>${esc(B.name)}</b><span class="hint">${B.vat?`VAT added at ${esc(String(B.vatRate))}%`:"No VAT"} · next invoice ${esc(B.prefix)}${String(B.nextNo).padStart(4,"0")}</span></div><button class="btn icon-btn" id="billSetOpen" type="button">${ic("edit")}Your business</button></div></div>
+    <div class="row" style="align-items:flex-end;justify-content:space-between"><label>Month<input type="month" id="billMonth" value="${esc(m)}"></label><button class="btn icon-btn" id="billCount" type="button">Count users again</button></div>
+    ${cos.length?rows:`<p class="hint">No active companies.</p>`}
+    <div class="row" style="justify-content:space-between;align-items:center"><b>Invoices</b>${owed?`<span class="hint">Still owed: <b>${ZAR(owed)}</b></span>`:""}</div>
+    ${list}</div>`;
+}
+async function countBillUsers(force){
+  const U=S.billUsers||(S.billUsers={});
+  for(const c of S.companies.filter(c=>c.active!==false)){if(!force&&typeof U[c.id]==="number")continue;
+    try{const d=await readDocC(clubOf(c.sk),"settings/users");U[c.id]=Array.isArray(d?.list)?d.list.filter(u=>u&&u.active!==false).length:null}catch(_){U[c.id]=null}
+    if(S.view==="dev"&&S.devTab==="bill"&&!S.billSet)softRender()}
+}
+async function saveBillSettings(){
+  const g=id=>($("#"+id)?.value||"").trim(),B={...devBill(),name:g("b_name")||DB0.name,details:g("b_details"),bank:g("b_bank"),terms:g("b_terms"),vat:$("#b_vat").checked,vatNo:g("b_vatNo"),vatRate:Math.max(0,+g("b_vatRate")||0),prefix:g("b_prefix"),nextNo:Math.max(1,Math.floor(+g("b_next")||1))};
+  await db.doc("settings/devBill").set(B);S.devBill=B;S.billSet=false;toast("Saved");render();
+}
+async function makeBillInvoice(coId){
+  const c=S.companies.find(x=>x.id===coId);if(!c)return;const B=devBill(),rate=+c.billRate||0,qty=Math.max(0,Math.floor(+(S.billUsers||{})[coId]||0));
+  if(!rate){toast("Set "+c.name+"'s rate first");return}if(!qty){toast("Type how many users "+c.name+" has");return}
+  const m=S.billMonth||thisMonth(),sub=Math.round(qty*rate*100)/100,vatAmt=B.vat?Math.round(sub*(+B.vatRate||0))/100:0,now=Date.now();
+  const no=(B.prefix||"")+String(B.nextNo||1).padStart(4,"0");
+  const v={no,coId,coName:c.name,coDetails:c.details||"",coOwner:c.ownName||"",coEmail:c.ownEmail||"",month:m,qty,rate,desc:`Workforce job card app: ${qty} user${qty===1?"":"s"} for ${monthLbl(m)}`,sub,vat:!!B.vat,vatRate:+B.vatRate||0,vatNo:B.vat?B.vatNo:"",vatAmt,total:Math.round((sub+vatAmt)*100)/100,status:"unpaid",date:new Date().toLocaleDateString("en-CA"),from:{name:B.name,details:B.details,bank:B.bank,terms:B.terms},createdAt:now};
+  await db.collection("devInvoices").add(v);await db.doc("settings/devBill").set({...B,nextNo:(B.nextNo||1)+1});S.devBill={...B,nextNo:(B.nextNo||1)+1};
+  toast(no+" created for "+c.name);render();
+}
+function billPdfDoc(v){
+  const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:"mm",format:"a4"}),F=v.from||devBill();
+  doc.setFont("helvetica","bold");doc.setFontSize(16);doc.setTextColor(...NAVY);doc.text(F.name||"",14,18);
+  doc.setFont("helvetica","normal");doc.setFontSize(8.5);doc.setTextColor(...GREY);
+  const fl=String(F.details||"").split("\n").map(x=>x.trim()).filter(Boolean).slice(0,6);if(v.vat&&v.vatNo)fl.push("VAT no: "+v.vatNo);fl.forEach((l,i)=>doc.text(l,14,24+i*4));
+  doc.setFont("helvetica","bold");doc.setFontSize(18);doc.setTextColor(...NAVY);doc.text(v.vat?"TAX INVOICE":"INVOICE",196,18,{align:"right"});
+  doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.setTextColor(...INK);doc.text(["Invoice no: "+v.no,"Date: "+v.date,"Period: "+monthLbl(v.month)],196,25,{align:"right"});
+  let y=Math.max(46,26+fl.length*4+6);doc.setDrawColor(...RULE);doc.setLineWidth(0.3);doc.line(14,y,196,y);y+=7;
+  doc.setFont("helvetica","bold");doc.setFontSize(10);doc.setTextColor(...NAVY);doc.text("Bill to",14,y);y+=5;
+  doc.setFont("helvetica","bold");doc.setFontSize(10);doc.setTextColor(...INK);doc.text(v.coName||"",14,y);y+=4.5;
+  doc.setFont("helvetica","normal");doc.setFontSize(8.5);doc.setTextColor(...GREY);
+  const bl=[...(v.coOwner?["Attention: "+v.coOwner]:[]),...String(v.coDetails||"").split("\n").map(x=>x.trim()).filter(Boolean).filter(l=>!/^bank/i.test(l)).slice(0,5)];bl.forEach(l=>{doc.text(l,14,y);y+=4});
+  y+=4;doc.autoTable({startY:y,theme:"grid",margin:{left:14,right:14},styles:{fontSize:9.5,cellPadding:2.4,textColor:INK,lineColor:RULE,lineWidth:0.2},headStyles:{fillColor:NAVY,textColor:255,fontSize:8.5},
+    columnStyles:{1:{cellWidth:20,halign:"right"},2:{cellWidth:34,halign:"right"},3:{cellWidth:34,halign:"right"}},
+    head:[["Description","Users","Rate / user","Amount"]],body:[[v.desc,String(v.qty),ZAR(v.rate),ZAR(v.sub)]]});
+  y=doc.lastAutoTable.finalY+6;const tot=[["Subtotal",ZAR(v.sub)],...(v.vat?[[`VAT (${v.vatRate}%)`,ZAR(v.vatAmt)]]:[]),["Total due",ZAR(v.total)]];
+  tot.forEach(([a,b],i)=>{const last=i===tot.length-1;doc.setFont("helvetica",last?"bold":"normal");doc.setFontSize(last?11:9.5);doc.setTextColor(...(last?NAVY:INK));doc.text(a,150,y,{align:"right"});doc.text(b,196,y,{align:"right"});y+=last?7:5.5});
+  y+=4;if(F.bank){doc.setFont("helvetica","bold");doc.setFontSize(10);doc.setTextColor(...NAVY);doc.text("Banking details",14,y);y+=5;doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...INK);
+    String(F.bank).split("\n").filter(Boolean).forEach(l=>{doc.text(l,14,y);y+=4.5});doc.text("Reference: "+v.no,14,y);y+=7}
+  if(F.terms){doc.setFontSize(8.5);doc.setTextColor(...GREY);doc.text(F.terms,14,y)}
+  doc.setDrawColor(...RULE);doc.line(14,284,196,284);doc.setFontSize(8);doc.setTextColor(...GREY);doc.text((F.name||"")+"   |   "+v.no,14,288.5);
+  return doc;
+}
+async function billPdf(id,mode,btn){const v=(S.devInvoices||[]).find(x=>x.id===id);if(!v)return;if(!window.jspdf){toast("PDF tool didn't load. Close the app and open it again");return}
+  const lbl=btn.innerHTML;btn.disabled=true;btn.textContent="Building PDF…";
+  try{const blob=billPdfDoc(v).output("blob"),name=`${v.no} ${v.coName}.pdf`.replace(/[\\/:*?"<>|]/g,"");if(mode==="print")await printFile(name,blob);else await saveFile(name,blob,btn)}catch(err){console.error(err);toast("Couldn't build the PDF. Try again")}
+  btn.disabled=false;btn.innerHTML=lbl}
 async function readDocC(club,path){
   const evs=await rpool().querySync(RELAYS,{kinds:[REC_KIND],authors:[club.pk],"#d":[dTag("r|"+path,club)]},{maxWait:8000});
   evs.sort((a,b)=>b.created_at-a.created_at);for(const e of evs){try{const r=await readEv(e,club);if(r)return r.d}catch(_){}}return null;
@@ -2102,7 +2202,7 @@ function watchLogin(){
 let profile=null,isAdmin=false;const unsubs=[];
 const normUser=v=>String(v||"").trim().toLowerCase().replace(/[^a-z0-9._-]/g,"");
 const errMsg=(err,fallback)=>err?.offline?"Can't reach the server. Check the connection and try again":(err?.msg||fallback);
-function softRender(){if(!["form","settings","login","wait","invform"].includes(S.view)&&!(S.view==="team"&&S.teamForm)&&!(S.view==="van"&&S.partForm)&&!(S.view==="dev"&&S.coForm))render()}
+function softRender(){if(!["form","settings","login","wait","invform"].includes(S.view)&&!(S.view==="team"&&S.teamForm)&&!(S.view==="van"&&S.partForm)&&!(S.view==="dev"&&S.coForm)&&!(S.view==="dev"&&S.devTab==="bill"&&(S.billSet||document.activeElement?.closest?.("#devBill input"))))render()}
 
 function loginView(){
   const useSrv=!SY.sameOrigin&&(S.useServer??!!SY.url);
@@ -2554,7 +2654,9 @@ function stopData(){
   S.company={name:"",footer:"",logoId:"",logoUrl:"",brandLogos:[]};S.cards=[];S.customers=[];S.invoices=[];S.quotes=[];S.invCfg=null;S.companies=[];S.coForm=null;S.invForm=null;S.pick=null;S.vans={};S.techs=[];S.team=[];S.loaded=false;S.error=null;S.form=null;S.partForm=null;S.teamForm=null;S.detailId=null;
 }
 function startData(){
-  if(isDev){unsubs.push(db.collection("companies").onSnapshot(snap=>{S.companies=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.sk);softRender()}));setTimeout(pullLinks,1500);setTimeout(loadPwRequests,4000);return}
+  if(isDev){unsubs.push(db.collection("companies").onSnapshot(snap=>{S.companies=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.sk);softRender()}));
+    unsubs.push(db.collection("devInvoices").onSnapshot(snap=>{S.devInvoices=snap.docs.map(d=>({id:d.id,...d.data()}));softRender()}));
+    unsubs.push(db.doc("settings/devBill").onSnapshot(d=>{S.devBill=d.exists?d.data():null;softRender()}));setTimeout(pullLinks,1500);setTimeout(loadPwRequests,4000);return}
   setTimeout(linkToDev,4000);setTimeout(linkToDev,30000);
   watchLogin();
   unsubs.push(db.doc("settings/account").onSnapshot(s=>{if(profile&&s.exists&&s.data().active===false)forceSignOut("This company's access is switched off. Speak to Macadams")}));
