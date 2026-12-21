@@ -178,7 +178,22 @@ async def main():
     await admin.click("#partForm button[type=submit]"); await admin.wait_for_selector("text=On loan to Bakery A",timeout=10000); ok("loan machine shows who has it",True)
     await admin.click("#addPart"); await admin.click("[data-pkind=ladders]"); await admin.fill("#p_partNo","LAD-6"); await admin.fill("#p_desc","6-step ladder"); await admin.click("#partForm button[type=submit]"); await admin.wait_for_selector(".part:has-text('6-step ladder')")
     await admin.click("[data-ikind=ladders]"); ok("filter by type",await admin.locator(".part").count()==1 and "Ladders (1)" in await admin.inner_text(".chips")); await admin.click("[data-ikind=all]"); await shot(admin,"v3_inventory.png")
+    # a loan machine on Sipho's van, left with a customer on a job card, then collected back
+    await admin.click("#addPart"); await admin.click("[data-pkind=loan]"); await admin.fill("#p_partNo","PM-30"); await admin.fill("#p_desc","Planetary mixer 30 L")
+    await admin.fill(".part:has-text('Sipho') [data-asgq]","1"); await admin.click("#partForm button[type=submit]"); await admin.wait_for_selector(".part:has-text('Planetary mixer')"); await synced(admin)
+    await sipho.click("#tabVan"); await sipho.wait_for_selector(".part:has-text('Planetary mixer')",timeout=30000); ok("loan machine reached Sipho's van",True)
+    await sipho.click("#tabList"); await sipho.click("#fab"); await sipho.fill("#f_customer","Bakery D"); await sipho.wait_for_selector("[data-loangive]")
+    ok("job card offers the van's loan machine, not as a part",await sipho.locator("#loanBox:has-text('Planetary mixer')").count()==1)
+    await sipho.check("[data-loangive]"); await sipho.click("#saveBottom"); await sipho.wait_for_selector("text=Loan machine left with the customer",timeout=10000)
+    await sipho.click("#tabVan"); await sipho.wait_for_selector("text=On loan to Bakery D",timeout=10000); ok("van stock shows the machine is with the customer",True)
+    await sipho.click("#tabList"); await sipho.click("#fab"); await sipho.fill("#f_customer","Bakery D"); await sipho.locator("#f_customer").blur(); await sipho.wait_for_selector("[data-loanback]",timeout=10000)
+    ok("next job card at that customer offers to collect it",await sipho.locator("#loanBox:has-text('Collect back')").count()==1)
+    await sipho.check("[data-loanback]"); await sipho.click("#saveBottom"); await sipho.wait_for_selector("text=Loan machine collected",timeout=10000)
+    await sipho.click("#tabVan"); await sipho.wait_for_selector(".part:has-text('Planetary mixer')"); ok("collected: back on the van, not on loan",await sipho.locator("text=On loan to Bakery D").count()==0)
     await sipho.click("#tabList")
+    for _ in range(2): # tidy up: the rest of the test counts Sipho's cards
+        await sipho.click(".card:has-text('Bakery D')"); await sipho.click("#delAsk"); await sipho.click("#delYes"); await sipho.wait_for_selector("text=Job card deleted")
+    await synced(sipho)
     # new password and switch off
     await admin.click("#tabTeam"); await admin.click(".member:has-text('Sipho') [data-resetpw]"); await admin.fill("#t_pass","brand-new-99"); await admin.click("#teamSave"); await admin.wait_for_selector("text=New password set",timeout=20000)
     await sipho.wait_for_selector("#l_user",timeout=30000); ok("new password: Sipho's phone asks him to sign in again",True)
