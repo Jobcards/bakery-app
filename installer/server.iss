@@ -37,7 +37,9 @@ Name: "{userdesktop}\Workforce"; Filename: "{sys}\wscript.exe"; Parameters: """{
 Name: "{userprograms}\Workforce"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\Open.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\workforce.ico"
 
 [Run]
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\Open.vbs"""; WorkingDir: "{app}"; Flags: nowait postinstall; Description: "Open Workforce"
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\Open.vbs"""; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Description: "Open Workforce"
+; after a quiet update (done by the server itself): start the server again, no window
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\Start.vbs"""; WorkingDir: "{app}"; Flags: nowait runhidden skipifnotsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM JobCardsServer.exe"; Flags: runhidden; RunOnceId: "StopServer"

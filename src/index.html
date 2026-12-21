@@ -530,6 +530,7 @@ document.addEventListener("click",e=>{
   if(t.id==="tabTeam"){S.view="team";S.teamForm=null;render();loadTeam();return}
   if(t.id==="tabServer"){S.view="server";render();pcStatus();return}
   if(t.id==="pcBackup"){pcCall("/admin/api/backup",{method:"POST"}).then(()=>{toast("Backup made");pcStatus()}).catch(()=>toast("Couldn't make the backup"));return}
+  if(t.id==="pcUpdate"){t.disabled=true;t.textContent="Checking…";pcCall("/admin/api/update",{method:"POST"}).then(r=>{toast(r.update?.state==="installing"?"Installing the update. The server restarts in a minute":`Up to date: version ${r.version}`);pcStatus()}).catch(()=>toast("Couldn't check for updates"));return}
   if(t.id==="pcNewCode"){pcCall("/admin/api/newcode",{method:"POST"}).then(pcStatus);return}
   if(t.dataset.pcco){if(t.dataset.on!=="true"&&!confirm("Switch this company off on this server?"))return;pcCall("/admin/api/company",{method:"POST",body:JSON.stringify({pk:t.dataset.pcco,active:t.dataset.on==="true"})}).then(pcStatus);return}
   if(t.id==="pickOpen"){openPicker();return}
@@ -2208,6 +2209,8 @@ function serverView(){
       <p>${net}</p>
       <p>${me?`<b>${esc(S.company.name||me.name)}</b> is on this server: ${me.records} records kept.`:`Putting ${esc(S.company.name||"this company")} on this server…`}</p>
       <p class="hint">All your company's phones sync through this PC by themselves. Keep the PC on and stop it going to sleep.</p>
+      <p class="hint">Version ${esc(s.version)}. It updates itself: the app straight away, the server program at night or when the PC starts.${s.update?.state&&/install|wait/.test(s.update.state)?` (${esc(s.update.state)})`:""}</p>
+      <div class="row"><button class="btn" type="button" id="pcUpdate">Check for updates now</button></div>
     </fieldset></div>
     <div class="section"><fieldset><legend>Backups</legend>
       <p>Last backup: <b>${esc(when(s.lastBackup))}</b>. A backup is made every night at 2am and kept for 30 days.</p>

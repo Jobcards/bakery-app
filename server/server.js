@@ -23,6 +23,8 @@ const HOME = process.env.JCS_HOME || (IS_EXE ? path.dirname(process.execPath) : 
 const PORT = +process.env.PORT || 8080;
 const DATA = process.env.DATA_DIR || path.join(HOME, "data");
 const PUB = process.env.PUBLIC_DIR || path.join(HOME, "public");
+// version: written in when GitHub builds the installer (0 when run from the zip / for testing)
+const BUILD = +(process.env.JCS_BUILT || 0) || 0;
 // the installed server only listens on this PC; phones reach it through its internet link (see "internet link" below)
 const HOST = process.env.HOST || (IS_EXE ? "127.0.0.1" : "0.0.0.0");
 const EVD = path.join(DATA, "events"), BAK = path.join(DATA, "backups"), CFG = path.join(DATA, "config.json");
@@ -178,6 +180,41 @@ function mirrorOne(url, attempt) {
   ws.onerror = () => {};
 }
 
+// ---------- updates ----------
+// Everything comes from the same place as the phones' updates: the jobcards/bakery-app GitHub project.
+//  - the app part (what you see) updates straight away, like on the phones
+//  - the server program itself updates at night (or when the PC starts): it downloads the new installer and runs it
+//    quietly; the data folder is kept
+const UPD = (process.env.JCS_UPDATE_URL || "https://raw.githubusercontent.com/jobcards/bakery-app/updates/").replace(/\/?$/, "/");
+const UP = { state: "", checked: 0, latest: 0 };
+const webBuild = () => cfg.webBuild || BUILD;
+async function getJSON(u) { const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }
+async function checkUpdates(now) {
+  if (process.env.JCS_UPDATES === "0" || typeof fetch !== "function") return;
+  try {
+    const u = await getJSON(UPD + "update.json?t=" + Date.now()); UP.checked = Date.now(); UP.latest = +u.web || 0;
+    if (UP.latest > webBuild() && Array.isArray(u.files)) { // app part
+      const tmp = PUB + ".new"; fs.rmSync(tmp, { recursive: true, force: true });
+      for (const f of u.files) { if (f.includes("..")) continue; const r = await fetch(UPD + "web/" + f, { signal: AbortSignal.timeout(60000) }); if (!r.ok) throw new Error("file " + f);
+        const out = path.join(tmp, f); fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, Buffer.from(await r.arrayBuffer())); }
+      fs.cpSync(tmp, PUB, { recursive: true, force: true }); fs.rmSync(tmp, { recursive: true, force: true });
+      cfg.webBuild = UP.latest; saveCfg(); log(`App updated to 1.0.${UP.latest}`);
+    }
+    // the server program (installed version on Windows only)
+    const h = new Date().getHours();
+    if (IS_EXE && process.platform === "win32" && BUILD && UP.latest > BUILD && (now || h >= 1 && h < 5) && Date.now() - (cfg.setupTry || 0) > 6 * 3600e3) {
+      const url = `https://github.com/jobcards/bakery-app/releases/download/build-${UP.latest}/JobCardsServerSetup.exe`;
+      const r = await fetch(url, { signal: AbortSignal.timeout(600000) }); if (!r.ok) { UP.state = "waiting for the new installer"; return; }
+      const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 1e6) return;
+      const f = path.join(DATA, "update-setup.exe"); fs.writeFileSync(f, buf); cfg.setupTry = Date.now(); saveCfg();
+      log(`Installing server update 1.0.${UP.latest}…`); UP.state = "installing";
+      require("child_process").spawn(f, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    }
+  } catch (e) { UP.state = "couldn't check (" + e.message + ")"; }
+}
+setInterval(() => checkUpdates(false), 3 * 3600e3);
+setTimeout(() => checkUpdates(true), 20000); // the PC just started: a good time to update
+
 // ---------- backups ----------
 function backupNow(why) {
   const d = new Date(), z = n => String(n).padStart(2, "0"), stamp = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}h${z(d.getMinutes())}`;
@@ -220,7 +257,7 @@ async function admin(req, res, url) {
   if (p === "/admin/api/status" && m === "GET") {
     const n = companyCounts(), files = fs.readdirSync(BAK).filter(x => x.endsWith(".jobcards.gz")).sort().reverse();
     if (Date.now() - pairAt > 7 * 864e5) setCode();
-    return send(res, 200, { server: true, pk: getPublicKey(Buffer.from(cfg.sk, "hex")), urls: phoneUrls(), local: `ws://localhost:${PORT}`, code: pairCode, link: LINK, addresses: addresses(), companies: cfg.companies.map(c => ({ ...c, records: n[c.pk] || 0 })), records: idx.size,
+    return send(res, 200, { server: true, version: `1.0.${Math.max(BUILD, webBuild())}`, program: BUILD, update: UP, pk: getPublicKey(Buffer.from(cfg.sk, "hex")), urls: phoneUrls(), local: `ws://localhost:${PORT}`, code: pairCode, link: LINK, addresses: addresses(), companies: cfg.companies.map(c => ({ ...c, records: n[c.pk] || 0 })), records: idx.size,
       backups: files.map(f => ({ name: f, size: fs.statSync(path.join(BAK, f)).size })), lastBackup: cfg.lastBackup || 0, mirror: MR.status, started: stats.started });
   }
   // a company admin signed in to the app on this PC: the company joins this server without a code
@@ -247,6 +284,7 @@ async function admin(req, res, url) {
     if (b.remove === true) cfg.companies = cfg.companies.filter(x => x !== c);
     saveCfg(); mirrorRestart(); return send(res, 200, {});
   }
+  if (p === "/admin/api/update" && m === "POST") { await checkUpdates(true); return send(res, 200, { update: UP, version: `1.0.${Math.max(BUILD, webBuild())}` }); }
   if (p === "/admin/api/newcode" && m === "POST") { setCode(); return send(res, 200, { code: pairCode }); }
   send(res, 404, { error: "Not found" });
 }

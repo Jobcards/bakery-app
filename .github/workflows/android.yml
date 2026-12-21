@@ -106,7 +106,7 @@ jobs:
           npm ci
           npm run build
           mkdir -p dist
-          npx esbuild server/server.js --bundle --platform=node --format=cjs --target=node22 --outfile=dist/server-bundle.js --log-level=warning
+          npx esbuild server/server.js --bundle --platform=node --format=cjs --target=node22 --outfile=dist/server-bundle.js --log-level=warning "--define:process.env.JCS_BUILT=\"${{ github.run_number }}\""
           echo '{"main":"dist/server-bundle.js","output":"dist/sea-prep.blob","disableExperimentalSEAWarning":true}' > sea-config.json
           node --experimental-sea-config sea-config.json
           cp "$(command -v node)" dist/JobCardsServer.exe
@@ -117,7 +117,7 @@ jobs:
       - name: Check the server program starts
         shell: bash
         run: |
-          JCS_HOME="$PWD/dist" JCS_OPEN=0 JCS_LINK=0 MIRROR_RELAYS= PORT=8099 ./dist/JobCardsServer.exe > dist/run.log 2>&1 &
+          JCS_HOME="$PWD/dist" JCS_UPDATES=0 JCS_LINK=0 MIRROR_RELAYS= PORT=8099 ./dist/JobCardsServer.exe > dist/run.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8099/admin/api/status && break; sleep 1; done
           curl -sf -o dist/st.json http://localhost:8099/admin/api/status && grep -q "\"server\":true" dist/st.json
           curl -sf -o dist/app.html http://localhost:8099/ && grep -qi "<html" dist/app.html

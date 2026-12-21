@@ -8,7 +8,7 @@ def cli(*a): return json.loads(subprocess.run(["node",os.path.join(HERE,"server_
 FAKECF=os.path.join(tempfile.mkdtemp(),"cloudflared")
 open(FAKECF,"w").write("#!/bin/sh\necho 'INF |  https://fake-link-test.trycloudflare.com  |' 1>&2\nexec sleep 3600\n"); os.chmod(FAKECF,0o755)
 def start(data,port,mirror="",extra=None):
-    env={**os.environ,"PORT":str(port),"DATA_DIR":data,"MIRROR_RELAYS":mirror,**(extra or {})}
+    env={**os.environ,"PORT":str(port),"DATA_DIR":data,"MIRROR_RELAYS":mirror,"JCS_UPDATES":"0",**(extra or {})}
     p=subprocess.Popen(["node",os.path.join(ROOT,"server","server.js")],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
     for _ in range(50):
         try: urllib.request.urlopen(f"http://localhost:{port}/admin/api/status",timeout=1); return p
@@ -69,6 +69,17 @@ try:
     ok("restored server knows the companies (A can keep syncing)",cli("put","ws://localhost:8791",A["sk"],"after-restore")["ok"])
     ok("not a backup file: refused",c2("/admin/api/restore",b"hello")[0]==400)
     srv2.terminate()
+    # updates: the app part comes from the update channel by itself (a stand-in channel here)
+    import http.server, threading, functools
+    ch=tempfile.mkdtemp(); os.makedirs(os.path.join(ch,"web","lib"))
+    open(os.path.join(ch,"web","index.html"),"w").write("<html><body>new app 999</body></html>"); open(os.path.join(ch,"web","lib","x.js"),"w").write("//x")
+    open(os.path.join(ch,"update.json"),"w").write(json.dumps({"web":999,"version":"1.0.999","files":["index.html","lib/x.js"]}))
+    hs=http.server.ThreadingHTTPServer(("127.0.0.1",8797),functools.partial(http.server.SimpleHTTPRequestHandler,directory=ch)); threading.Thread(target=hs.serve_forever,daemon=True).start()
+    pub=tempfile.mkdtemp(); shutil.copytree(os.path.join(ROOT,"server","public"),pub,dirs_exist_ok=True)
+    d3=tempfile.mkdtemp(); srv3=start(d3,8796,"",{"JCS_UPDATES":"1","JCS_UPDATE_URL":"http://127.0.0.1:8797/","PUBLIC_DIR":pub}); c3=web(8796)
+    r=c3("/admin/api/update",{}); ok("server updates the app part by itself",r[0]==200 and r[1]["version"]=="1.0.999",r)
+    ok("…and serves the new version",b"new app 999" in urllib.request.urlopen("http://localhost:8796/",timeout=5).read() and os.path.exists(os.path.join(pub,"lib","x.js")))
+    srv3.terminate(); hs.shutdown()
     # restart keeps everything
     srv.terminate(); srv.wait(); srv=start(d1,8790,"")
     ok("after a restart the records are still there",{"rec1","photo1","later-public"}<=set(cli("get",W,A["pk"])["ds"]))

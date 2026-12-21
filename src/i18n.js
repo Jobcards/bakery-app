@@ -163,7 +163,7 @@ window.I18N = {
       "Loan machine collected": "Máquina de empréstimo recolhida", "No loan machines free on the van.": "Não há máquinas de empréstimo livres na carrinha.",
       "The machine's place in Van stock / Inventory shows who has it.": "No Stock da carrinha / Inventário vê quem tem a máquina.",
       "Server": "Servidor", "This server": "Este servidor", "Backups": "Cópias de segurança", "Back up now": "Fazer cópia agora", "Restore from a backup file": "Repor a partir de uma cópia",
-      "Connect another company": "Ligar outra empresa", "New code": "Novo código", "Online": "Online", "Backup made": "Cópia feita",
+      "Connect another company": "Ligar outra empresa", "New code": "Novo código", "Online": "Online", "Backup made": "Cópia feita", "Check for updates now": "Procurar actualizações agora",
       // currencies
       "Mozambican metical (MZN)": "Metical moçambicano (MZN)", "South African rand (ZAR)": "Rand sul-africano (ZAR)", "US dollar (USD)": "Dólar americano (USD)", "Euro (EUR)": "Euro (EUR)",
     },

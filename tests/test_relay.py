@@ -286,7 +286,7 @@ async def main():
     await shot(sp,"t5_back_pt.png")
     # company server: ZSP pairs its own server; its phones sync through it and it keeps everything
     import urllib.request, http.cookiejar, tempfile
-    sd=tempfile.mkdtemp(); srv=subprocess.Popen(["node",os.path.join(os.path.dirname(HERE),"server","server.js")],env={**os.environ,"PORT":"8792","DATA_DIR":sd,"MIRROR_RELAYS":"ws://localhost:7447","PUBLIC_ADDRESS":"ws://localhost:8792"},stdout=subprocess.DEVNULL)
+    sd=tempfile.mkdtemp(); srv=subprocess.Popen(["node",os.path.join(os.path.dirname(HERE),"server","server.js")],env={**os.environ,"PORT":"8792","DATA_DIR":sd,"MIRROR_RELAYS":"ws://localhost:7447","PUBLIC_ADDRESS":"ws://localhost:8792","JCS_UPDATES":"0"},stdout=subprocess.DEVNULL)
     try:
         cj=http.cookiejar.CookieJar(); op=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
         def sv(path,body=None):
