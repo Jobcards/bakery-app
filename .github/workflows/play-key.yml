@@ -7,6 +7,8 @@ on:
 jobs:
   pepk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -19,8 +21,10 @@ jobs:
           curl -sSL -o "$RUNNER_TEMP/pepk.jar" https://www.gstatic.com/play-apps-publisher-rapid/signing-tool/prod/pepk.jar
           java -jar "$RUNNER_TEMP/pepk.jar" --keystore="$RUNNER_TEMP/k.keystore" --alias=androiddebugkey --keystore-pass=android --key-pass=android --output=play-signing-key.zip --include-cert --rsa-aes-encryption --encryption-key-path=ci/play/google_encryption_public_key.pem
           rm -f "$RUNNER_TEMP/k.keystore"; ls -la play-signing-key.zip
-      - uses: actions/upload-artifact@v4
+      # a draft release (not public) so it can be fetched and uploaded to Play Console
+      - uses: softprops/action-gh-release@v2
         with:
-          name: play-signing-key
-          path: play-signing-key.zip
-          retention-days: 2
+          tag_name: play-signing-key
+          name: Play signing key (encrypted for Google)
+          draft: true
+          files: play-signing-key.zip
