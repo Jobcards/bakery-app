@@ -1,0 +1,26 @@
+# Makes the encrypted copy of the app's signing key for Google Play (Play App Signing, "Provide a copy of your app signing key").
+# The output is encrypted with Google's public key (ci/play/google_encryption_public_key.pem), so only Google can open it.
+name: Play signing key
+on:
+  push:
+    paths: [ci/play/**]
+jobs:
+  pepk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - name: Encrypt the key for Google
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 -in ci/signing.keystore.enc -out "$RUNNER_TEMP/k.keystore" -pass env:KEYSTORE_PASS
+          curl -sSL -o "$RUNNER_TEMP/pepk.jar" https://www.gstatic.com/play-apps-publisher-rapid/signing-tool/prod/pepk.jar
+          java -jar "$RUNNER_TEMP/pepk.jar" --keystore="$RUNNER_TEMP/k.keystore" --alias=androiddebugkey --keystore-pass=android --key-pass=android --output=play-signing-key.zip --include-cert --rsa-aes-encryption --encryption-key-path=ci/play/google_encryption_public_key.pem
+          rm -f "$RUNNER_TEMP/k.keystore"; ls -la play-signing-key.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: play-signing-key
+          path: play-signing-key.zip
+          retention-days: 2
