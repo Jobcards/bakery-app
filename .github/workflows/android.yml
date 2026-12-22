@@ -127,8 +127,44 @@ jobs:
         shell: pwsh
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DBuild=${{ github.run_number }} installer\server.iss
+      - name: Make the Microsoft Store package (MSIX)
+        shell: pwsh
+        env:
+          STORE_NAME: ${{ vars.STORE_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
+        run: |
+          $d = "msix"; New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item dist\JobCardsServer.exe, dist\cloudflared.exe $d
+          Copy-Item -Recurse dist\public "$d\public"
+          Copy-Item -Recurse installer\msix\Assets "$d\Assets"
+          # a window program, so no black console window opens from the Start menu
+          $f = "$d\JobCardsServer.exe"; $b = [IO.File]::ReadAllBytes($f); $pe = [BitConverter]::ToInt32($b, 0x3C); $b[$pe + 24 + 68] = 2; $b[$pe + 24 + 69] = 0; [IO.File]::WriteAllBytes($f, $b)
+          $name = if ($env:STORE_NAME) { $env:STORE_NAME } else { "Workforce.TestOnly" }
+          $pub = if ($env:STORE_PUBLISHER) { $env:STORE_PUBLISHER } else { "CN=TestOnly" }
+          $pubName = if ($env:STORE_PUBLISHER_NAME) { $env:STORE_PUBLISHER_NAME } else { "Smarties Designing" }
+          (Get-Content installer\msix\AppxManifest.xml -Raw).Replace("__NAME__", $name).Replace("__PUBLISHER__", $pub).Replace("__PUBLISHER_NAME__", $pubName).Replace("__BUILD__", "${{ github.run_number }}") | Set-Content -Encoding utf8 "$d\AppxManifest.xml"
+          $mk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName | Select-Object -Last 1
+          & $mk.FullName pack /d $d /p dist\Workforce.msix /o
+          if (!(Test-Path dist\Workforce.msix)) { throw "no msix" }
+          "STORE_READY=$([bool]$env:STORE_PUBLISHER)" >> $env:GITHUB_ENV
+      - name: Check the Store version starts (data in the user's app data folder)
+        shell: bash
+        run: |
+          mkdir -p /tmp/la
+          JCS_STORE=1 LOCALAPPDATA="$(cygpath -w /tmp/la 2>/dev/null || echo /tmp/la)" JCS_HOME="$PWD/msix" JCS_UPDATES=0 JCS_LINK=0 MIRROR_RELAYS= PORT=8098 ./msix/JobCardsServer.exe > dist/store.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8098/admin/api/status > /dev/null && break; sleep 1; done
+          curl -sf -o dist/app2.html http://localhost:8098/ && grep -qi "<html" dist/app2.html
+          ls /tmp/la/Workforce/data /tmp/la/Workforce/public > /dev/null
+          taskkill //F //IM JobCardsServer.exe || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Workforce-msix
+          path: dist/Workforce.msix
       - name: Add it to the release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          files: dist/JobCardsServerSetup.exe
+          files: |
+            dist/JobCardsServerSetup.exe
+            ${{ env.STORE_READY == 'True' && 'dist/Workforce.msix' || '' }}

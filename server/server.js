@@ -20,9 +20,27 @@ const { verifyEvent, finalizeEvent, getPublicKey } = require("./nostr.js");
 // installed as one program (JobCardsServer.exe): its files sit next to the program
 const IS_EXE = (() => { try { return require("node:sea").isSea(); } catch (_) { return false; } })();
 const HOME = process.env.JCS_HOME || (IS_EXE ? path.dirname(process.execPath) : __dirname);
+// installed from the Microsoft Store: the program folder can't be written to, and the Store does the program updates.
+// The data and the app part live in the user's own app data folder instead.
+const STORE = process.env.JCS_STORE === "1" || /[\\/]WindowsApps[\\/]/i.test(process.execPath);
+const UDIR = STORE ? path.join(process.env.LOCALAPPDATA || os.homedir(), "Workforce") : HOME;
 const PORT = +process.env.PORT || 8080;
-const DATA = process.env.DATA_DIR || path.join(HOME, "data");
-const PUB = process.env.PUBLIC_DIR || path.join(HOME, "public");
+const DATA = process.env.DATA_DIR || path.join(UDIR, "data");
+const PUB = process.env.PUBLIC_DIR || path.join(UDIR, "public");
+if (STORE && !process.env.PUBLIC_DIR) { // first start, or the Store brought a newer program: copy its app part out
+  try { const shipped = path.join(HOME, "public"), mark = path.join(PUB, ".from-build"), have = +(fs.existsSync(mark) ? fs.readFileSync(mark, "utf8") : 0) || 0, built = +(process.env.JCS_BUILT || 0) || 0;
+    if (fs.existsSync(shipped) && (!fs.existsSync(PUB) || built > have)) { fs.cpSync(shipped, PUB, { recursive: true, force: true }); fs.writeFileSync(mark, String(built)); } } catch (_) {}
+}
+// "Workforce" opened from the Start menu: start the server if it isn't running, then open the app in its own window
+const OPEN = process.argv.includes("--open");
+function openWindow() {
+  if (process.platform !== "win32") return;
+  const url = `http://localhost:${+process.env.PORT || 8080}`, cp = require("child_process");
+  const tryRun = (cmd, args) => { try { const c = cp.spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: false }); c.on("error", () => {}); c.unref(); return true; } catch (_) { return false; } };
+  const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean).map(d => path.join(d, "Microsoft", "Edge", "Application", "msedge.exe")).find(f => fs.existsSync(f));
+  if (edge && tryRun(edge, [`--app=${url}`, "--window-size=1200,860"])) return;
+  tryRun("cmd", ["/c", "start", "", url]);
+}
 // version: written in when GitHub builds the installer (0 when run from the zip / for testing)
 const BUILD = +(process.env.JCS_BUILT || 0) || 0;
 // the installed server only listens on this PC; phones reach it through its internet link (see "internet link" below)
@@ -202,7 +220,7 @@ async function checkUpdates(now) {
     }
     // the server program (installed version on Windows only)
     const h = new Date().getHours();
-    if (IS_EXE && process.platform === "win32" && BUILD && UP.latest > BUILD && (now || h >= 1 && h < 5) && Date.now() - (cfg.setupTry || 0) > 6 * 3600e3) {
+    if (IS_EXE && !STORE && process.platform === "win32" && BUILD && UP.latest > BUILD && (now || h >= 1 && h < 5) && Date.now() - (cfg.setupTry || 0) > 6 * 3600e3) {
       const url = `https://github.com/jobcards/bakery-app/releases/download/build-${UP.latest}/JobCardsServerSetup.exe`;
       const r = await fetch(url, { signal: AbortSignal.timeout(600000) }); if (!r.ok) { UP.state = "waiting for the new installer"; return; }
       const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 1e6) return;
@@ -354,6 +372,7 @@ server.listen(PORT, HOST, () => {
   if (typeof WebSocket !== "function") console.log("\n  Note: this Node.js is too old to copy in from the public relays. Install the LTS version from nodejs.org.");
   console.log("\nLeave this window open. Close it to stop the server.\n");
   mirrorRestart(); startLink(); setTimeout(announce, 3000);
+  if (OPEN) setTimeout(openWindow, 400);
 });
-server.on("error", e => { if (e.code === "EADDRINUSE") { console.log("The server is already running on this PC."); setTimeout(() => process.exit(0), 500); } else throw e; });
+server.on("error", e => { if (e.code === "EADDRINUSE") { console.log("The server is already running on this PC."); if (OPEN) openWindow(); setTimeout(() => process.exit(0), 800); } else throw e; });
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));
