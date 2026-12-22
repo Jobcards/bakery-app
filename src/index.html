@@ -592,11 +592,21 @@ document.addEventListener("click",e=>{
   if(t.dataset.cooffno){S.coOff=null;render();return}
   if(t.dataset.cooffyes||t.dataset.coon){S.coOff=null;toggleCompany(S.companies.find(x=>x.id===(t.dataset.cooffyes||t.dataset.coon)));return}
   if(t.id==="tabCust"){S.view="cust";render();return}
-  if(t.dataset.cust){S.custId=t.dataset.cust;S.view="customer";render();return}
-  if(t.dataset.custg){S.custGroup=t.dataset.custg;S.addStore=false;S.view="custgroup";render();return}
+  if(t.dataset.cust){S.custId=t.dataset.cust;S.custEdit=false;S.custDel=null;S.view="customer";render();return}
+  if(t.dataset.custg){S.custGroup=t.dataset.custg;S.addStore=false;S.grpEdit=false;S.grpDel=null;S.view="custgroup";render();return}
   if(t.id==="addCust"){S.addCust=true;render();$("#nc_name")?.focus();return}
   if(t.id==="addCustCancel"){S.addCust=false;render();return}
   if(t.id==="addStore"){S.addStore=true;render();$("#ns_site")?.focus();return}
+  if(t.id==="custEdit"){S.custEdit=true;S.custDel=null;render();return}
+  if(t.id==="custEditCancel"){S.custEdit=false;render();return}
+  if(t.id==="custDel"){S.custDel=S.custId;render();return}
+  if(t.id==="custDelNo"){S.custDel=null;render();return}
+  if(t.id==="custDelYes"){const c=S.customers.find(x=>x.id===S.custId);if(c){const rest=S.customers.filter(x=>x.id!==c.id&&slug(x.name)===slug(c.name)).length;delStores([c]).then(()=>{S.custDel=null;toast("Deleted");if(rest>1){S.custGroup=slug(c.name);S.view="custgroup"}else S.view="cust";render()}).catch(()=>toast("Couldn't delete. Try again"))}return}
+  if(t.id==="grpEdit"){S.grpEdit=true;S.grpDel=null;render();return}
+  if(t.id==="grpEditCancel"){S.grpEdit=false;render();return}
+  if(t.id==="grpDel"){S.grpDel=S.custGroup;render();return}
+  if(t.id==="grpDelNo"){S.grpDel=null;render();return}
+  if(t.id==="grpDelYes"){const g=custGroups().find(x=>x.key===S.custGroup);if(g)delStores(g.stores).then(()=>{S.grpDel=null;S.view="cust";toast(g.name+" deleted");render()}).catch(()=>toast("Couldn't delete. Try again"));return}
   if(t.id==="addStoreCancel"){S.addStore=false;render();return}
   if(t.id==="newHere"||t.dataset.machjob!=null){const c=S.customers.find(x=>x.id===S.custId);if(c){const m=t.dataset.machjob!=null?(c.machines||[])[+t.dataset.machjob]:null;startForm(null,{customer:c.name,site:c.site||"",contact:c.contact||"",...(m?{equipment:m.equipment||"",model:m.model||"",serial:m.serial||""}:{})})}return}
   if(t.dataset.rmmach!=null){removeMachine(+t.dataset.rmmach);return}
@@ -701,6 +711,10 @@ document.addEventListener("change",e=>{
 });
 document.addEventListener("submit",e=>{e.preventDefault();if(e.target.id==="partForm")savePart();else if(e.target.id==="jobForm")saveCard();else if(e.target.id==="setForm")saveSettings();else if(e.target.id==="loginForm")doLogin();else if(e.target.id==="devResetForm")doDevReset();else if(e.target.id==="forgotForm")askNewPassword();else if(e.target.id==="setupForm")doSetup();else if(e.target.id==="teamForm")saveTeam();else if(e.target.id==="invForm")saveInvoice();else if(e.target.id==="coForm")saveCompany();
   else if(e.target.id==="addCustForm"){const v=id=>$("#"+id).value;saveStore(v("nc_name"),v("nc_site"),v("nc_addr"),v("nc_contact")).then(k=>{if(k){S.addCust=false;toast("Customer saved");S.custGroup=k;S.view=S.customers.filter(c=>slug(c.name)===k).length>0?"custgroup":"cust";render()}}).catch(()=>toast("Couldn't save. Try again"))}
+  else if(e.target.id==="custEditForm"){const c=S.customers.find(x=>x.id===S.custId),v=id=>$("#"+id).value;if(!v("ce_name").trim()){toast("Type the customer name");return}
+    if(c)moveStore(c,v("ce_name"),v("ce_site"),{address:v("ce_addr").trim(),contact:v("ce_contact").trim()}).then(nid=>{S.custId=nid;S.custEdit=false;toast("Saved");render()}).catch(err=>toast(err?.msg||"Couldn't save. Try again"))}
+  else if(e.target.id==="grpEditForm"){const g=custGroups().find(x=>x.key===S.custGroup),nm=$("#ge_name").value.trim();if(!nm){toast("Type the customer name");return}
+    if(g)(async()=>{for(const c of g.stores)await moveStore(c,nm,c.site||"",{});S.custGroup=slug(nm);S.grpEdit=false;toast("Renamed");render()})().catch(err=>toast(err?.msg||"Couldn't save. Try again"))}
   else if(e.target.id==="addStoreForm"){const g=custGroups().find(x=>x.key===S.custGroup),v=id=>$("#"+id).value;if(g)saveStore(g.name,v("ns_site"),v("ns_addr"),v("ns_contact")).then(k=>{if(k){S.addStore=false;toast("Store added");render()}}).catch(()=>toast("Couldn't save. Try again"))}else if(e.target.id==="billSetForm")saveBillSettings().catch(()=>toast("Couldn't save. Try again"))});
 
 /* ---------- form ---------- */
@@ -1452,11 +1466,22 @@ function custGroupView(){
   if(!g)return `<div class="empty"><p>This customer was removed.</p><button class="btn" data-go="cust" type="button">Back to customers</button></div>`;
   return `<div class="stack detail"><div class="jobhead"><div class="top"><button class="btn icon-btn back" data-go="cust" type="button">${ic("back")}Customers</button></div>
       <h2>${esc(g.name)}</h2><span class="site">${g.stores.length} store${g.stores.length===1?"":"s"}</span></div>
+    ${isAdmin&&!S.addStore?(S.grpEdit?`<form id="grpEditForm" class="section stack" novalidate><label>Customer name<input id="ge_name" value="${esc(g.name)}"></label><div class="row"><button class="btn" type="button" id="grpEditCancel">Cancel</button><button class="btn primary" type="submit" id="grpEditSave">Save</button></div></form>`
+      :`<div class="row"><button class="btn icon-btn" id="grpEdit" type="button">${ic("edit")}Rename</button>${S.grpDel===g.key?`<button class="btn icon-btn danger" id="grpDelYes" type="button">Delete ${esc(g.name)} and all ${g.stores.length} stores</button><button class="btn" id="grpDelNo" type="button">Keep</button>`:`<button class="btn icon-btn danger" id="grpDel" type="button">Delete customer</button>`}</div>`):""}
     ${S.addStore?`<form id="addStoreForm" class="section stack" novalidate><b>New store for ${esc(g.name)}</b>
       <label>Store / branch<input id="ns_site" placeholder="e.g. Richards Bay, Store 017"></label><label>Address<input id="ns_addr" placeholder="Street, town"></label><label>Contact<input id="ns_contact" placeholder="Name and number"></label>
       <div class="row"><button class="btn" type="button" id="addStoreCancel">Cancel</button><button class="btn primary" type="submit" id="addStoreSave">Save store</button></div></form>`:canWrite?`<div class="actions"><button class="btn primary" id="addStore" type="button">${ic("plus")}Add a store</button></div>`:""}
     ${g.stores.map(c=>{const j=custJobs(c).length,n=(c.machines||[]).length;return `<button type="button" class="card cust" data-cust="${esc(c.id)}"><span class="t">${esc(c.site||"Main")}</span><span class="jn">${j} job card${j===1?"":"s"}</span><span class="s">${esc(c.address||"")}</span><span class="m">${usesMachines()?`<span>${n} machine${n===1?"":"s"}</span>`:""}${c.contact?`<span>${ic("person")}${esc(c.contact)}</span>`:""}</span></button>`}).join("")}</div>`;
 }
+/* rename or move a store: its job cards follow, so the history stays with it */
+async function moveStore(c,name,site,extra){
+  name=name.trim();site=site.trim();const nid=custId(name,site);
+  if(nid!==c.id&&S.customers.find(x=>x.id===nid))throw {msg:"There's already a store with that name for this customer"};
+  const d={...c,...extra,name,site,updatedAt:Date.now()};delete d.id;
+  await db.doc("customers/"+nid).set(d);if(nid!==c.id){await db.doc("customers/"+c.id).delete();
+    for(const j of S.cards.filter(j=>j.customer&&custId(j.customer,j.site)===c.id))await db.doc("jobcards/"+j.id).update({customer:name,site})}
+  return nid}
+async function delStores(list){for(const c of list)await db.doc("customers/"+c.id).delete()}
 async function saveStore(name,site,addr,contact){
   name=name.trim();site=site.trim();if(!name){toast("Type the customer name");return false}
   const id=custId(name,site);if(S.customers.find(c=>c.id===id)){toast("That store is already there");return false}
@@ -1470,7 +1495,12 @@ function customerView(){
   return `<div class="stack detail">
     <div class="jobhead"><div class="top"><button class="btn icon-btn back" ${many?`data-custg="${esc(slug(c.name))}"`:`data-go="cust"`} type="button">${ic("back")}${many?esc(c.name):"Customers"}</button></div>
       <h2>${esc(c.name)}</h2>${c.site?`<span class="site">${esc(c.site)}</span>`:""}${c.address?`<span class="jn">${esc(c.address)}</span>`:""}${c.contact?`<span class="jn">${esc(c.contact)}</span>`:""}</div>
-    ${canWrite?`<div class="actions"><button class="btn primary" id="newHere" type="button">New job card here</button></div>`:""}
+    ${S.custEdit?`<form id="custEditForm" class="section stack" novalidate><b>Edit</b>
+      <label>Customer name<input id="ce_name" value="${esc(c.name)}"></label><label>Store / branch<input id="ce_site" value="${esc(c.site||"")}"></label>
+      <label>Address<input id="ce_addr" value="${esc(c.address||"")}"></label><label>Contact<input id="ce_contact" value="${esc(c.contact||"")}"></label>
+      <div class="row"><button class="btn" type="button" id="custEditCancel">Cancel</button><button class="btn primary" type="submit" id="custEditSave">Save</button></div></form>`:""}
+    ${canWrite&&!S.custEdit?`<div class="actions"><button class="btn primary" id="newHere" type="button">New job card here</button>${isAdmin?`<button class="btn icon-btn" id="custEdit" type="button">${ic("edit")}Edit</button>${S.custDel===c.id?`<button class="btn icon-btn danger" id="custDelYes" type="button">Delete ${esc(c.site||c.name)}</button><button class="btn" id="custDelNo" type="button">Keep</button>`:`<button class="btn icon-btn danger" id="custDel" type="button">Delete</button>`}`:""}</div>`:""}
+    ${S.custDel===c.id?`<p class="hint warn">This removes the ${many?"store":"customer"} and its machine list. Job cards already done stay as they are.</p>`:""}
     <div class="section stack" ${usesMachines()?"":"hidden"}><div class="block"><h3>Machines at this site</h3></div>
       ${ms.length?ms.map((m,i)=>`<div class="mach"><div class="pd"><b>${esc(m.equipment||"Machine")}</b><span>${esc([m.model,m.serial&&("S/N "+m.serial)].filter(Boolean).join(", ")||"No model or serial yet")}</span>${m.lastDate?`<span>Last job ${fmtDate(m.lastDate)}${m.lastJob?", "+esc(m.lastJob):""}</span>`:""}</div>
         ${canWrite?`<div class="row"><button class="btn icon-btn" type="button" data-machjob="${i}">New job</button><button class="btn icon-btn danger" type="button" data-rmmach="${i}">Remove</button></div>`:""}</div>`).join(""):`<p class="hint">No machines logged here yet. They are added when a job card with a machine is saved.</p>`}
@@ -2264,7 +2294,7 @@ function watchLogin(){
 let profile=null,isAdmin=false;const unsubs=[];
 const normUser=v=>String(v||"").trim().toLowerCase().replace(/[^a-z0-9._-]/g,"");
 const errMsg=(err,fallback)=>err?.offline?"Can't reach the server. Check the connection and try again":(err?.msg||fallback);
-function softRender(){if(!["form","settings","login","wait","invform"].includes(S.view)&&!(S.view==="team"&&S.teamForm)&&!(S.view==="van"&&S.partForm)&&!((S.view==="cust"&&S.addCust)||(S.view==="custgroup"&&S.addStore))&&!(S.view==="dev"&&S.coForm)&&!(S.view==="dev"&&S.devTab==="bill"&&(S.billSet||document.activeElement?.closest?.("#devBill input"))))render()}
+function softRender(){if(!["form","settings","login","wait","invform"].includes(S.view)&&!(S.view==="team"&&S.teamForm)&&!(S.view==="van"&&S.partForm)&&!((S.view==="cust"&&S.addCust)||(S.view==="custgroup"&&(S.addStore||S.grpEdit))||(S.view==="customer"&&S.custEdit))&&!(S.view==="dev"&&S.coForm)&&!(S.view==="dev"&&S.devTab==="bill"&&(S.billSet||document.activeElement?.closest?.("#devBill input"))))render()}
 
 function loginView(){
   const useSrv=!SY.sameOrigin&&(S.useServer??!!SY.url);

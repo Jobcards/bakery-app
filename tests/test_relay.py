@@ -404,6 +404,18 @@ async def main():
     await zp.wait_for_selector(".card.cust:has-text('Richards Bay')",timeout=15000)
     ok("a customer can have several stores",await zp.locator(".card.cust").count()==2)
     await zp.click("[data-go=cust]"); await zp.wait_for_selector(".card.cust:has-text('Shoprite'):has-text('2 stores')",timeout=10000); ok("customer list shows the number of stores",True)
+    await zp.click(".card.cust:has-text('Shoprite')"); await zp.click(".card.cust:has-text('Richards Bay')"); await zp.wait_for_selector("#custEdit",timeout=10000)
+    await zp.click("#custEdit"); await zp.fill("#ce_site","Richards Bay Boardwalk"); await zp.fill("#ce_contact","Manager 035 000 0000"); await zp.click("#custEditSave")
+    await zp.wait_for_selector("text=Richards Bay Boardwalk",timeout=10000); ok("a store can be edited",await zp.locator("text=Manager 035 000 0000").count()>=1)
+    await zp.click("#custDel"); await zp.click("#custDelYes"); await zp.wait_for_timeout(1500); ok("a store can be deleted",await zp.locator(".card.cust:has-text('Boardwalk')").count()==0)
+    await zp.click("[data-go=cust]") if await zp.locator("[data-go=cust]").count() else None
+    await zp.wait_for_selector("#addCust",timeout=10000)
+    await zp.click("#addCust"); await zp.fill("#nc_name","Spar"); await zp.fill("#nc_site","Meerensee"); await zp.click("#addCustSave"); await zp.wait_for_timeout(1000)
+    await zp.click("[data-go=cust]") if await zp.locator("[data-go=cust]").count() else None
+    await zp.click("#addCust"); await zp.fill("#nc_name","Spar"); await zp.fill("#nc_site","Arboretum"); await zp.click("#addCustSave"); await zp.wait_for_selector("#grpEdit",timeout=15000)
+    await zp.click("#grpEdit"); await zp.fill("#ge_name","SuperSpar"); await zp.click("#grpEditSave"); await zp.wait_for_selector("h2:has-text('SuperSpar')",timeout=10000); ok("a customer can be renamed",True)
+    await zp.click("#grpDel"); await zp.click("#grpDelYes"); await zp.wait_for_selector("#addCust",timeout=10000); ok("a customer can be deleted",await zp.locator(".card.cust:has-text('Spar')").count()==0)
+    await zp.click("#addCust"); await zp.fill("#nc_name","Shoprite"); await zp.fill("#nc_site","Richards Bay"); await zp.click("#addCustSave"); await zp.wait_for_timeout(1500)
     await zp.click("#tabList"); await zp.click("#fab"); await zp.wait_for_selector("#f_customer"); await zp.fill("#f_customer","Shoprite"); await zp.press("#f_customer","Tab")
     opts=await zp.eval_on_selector_all("#storeList option","es=>es.map(e=>e.value)"); ok("the job card offers that customer's stores",set(opts)=={"Esikhawini","Richards Bay"},str(opts))
     await zp.click("#cancelForm") if await zp.locator("#cancelForm").count() else None
