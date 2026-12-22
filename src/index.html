@@ -1224,6 +1224,7 @@ function devView(){
     </fieldset></div>
     <div class="section"><fieldset><legend>Macadams add-on</legend>
       <label>Job card layout<select id="c_tpl"><option value="">Standard job card</option>${Object.entries(TPL_SETS).map(([k,v])=>`<option value="${k}" ${(c.tpl||"")===k?"selected":""}>${esc(v.name)}</option>`).join("")}</select></label>
+      <label>App colours<select id="c_theme"><option value="">Standard navy and yellow</option>${Object.entries(THEMES).map(([k,v])=>`<option value="${k}" ${(c.theme||"")===k?"selected":""}>${esc(v.name)}</option>`).join("")}</select></label>
       <label class="check"><input type="checkbox" id="c_mac" ${c.showMac===true||(add&&S.coForm.macDefault)?"checked":""}><span>Macadams service provider: Macadams logo, "Authorised service provider for MACADAMS INTERNATIONAL" on job cards, and the Macadams machine list</span></label>
     </fieldset></div>
     <div class="section"><fieldset><legend>Quotes, invoices and currency</legend>
@@ -1336,12 +1337,12 @@ async function readDocC(club,path){
 function keepCoInputs(){const g=id=>$("#"+id);const co=S.coForm.co||(S.coForm.co={});
   for(const [id,k] of [["c_name","name"],["c_details","details"],["c_adminName","adminName"],["c_adminUser","adminUser"],["c_ownName","ownName"],["c_ownPhone","ownPhone"],["c_ownEmail","ownEmail"],["c_ownNotes","ownNotes"]])if(g(id))co[k]=g(id).value;
   for(const [id,k] of [["c_inv","invoicing"],["c_quo","quotes"]])if(g(id))co[k]=g(id).checked;
-  if(g("c_mac")){co.showMac=g("c_mac").checked;S.coForm.macDefault=g("c_mac").checked}if(g("c_tpl"))co.tpl=g("c_tpl").value;if(g("c_machines"))co.machines=g("c_machines").checked;if(g("c_cur"))co.currency=g("c_cur").value;
+  if(g("c_mac")){co.showMac=g("c_mac").checked;S.coForm.macDefault=g("c_mac").checked}if(g("c_tpl"))co.tpl=g("c_tpl").value;if(g("c_theme"))co.theme=g("c_theme").value;if(g("c_machines"))co.machines=g("c_machines").checked;if(g("c_cur"))co.currency=g("c_cur").value;
   S.coForm.pass=g("c_adminPass")?.value||""}
 async function saveCompany(){
   const f=S.coForm,add=f.mode==="add",old=f.co||{};
   const ord=l=>{const i=TRADES.indexOf(l);return i<0?999:i},depts=(S.coForm.depts||[]).slice().sort((a,b)=>ord(a)-ord(b)),machines=$("#c_machines").checked; // ready-made ones in list order, own ones after
-  const name=$("#c_name").value.trim(),details=$("#c_details").value.trim(),invoicing=$("#c_inv").checked,quotes=$("#c_quo").checked,currency=$("#c_cur").value,showMac=$("#c_mac").checked,tpl=$("#c_tpl")?.value||"",pw=$("#c_adminPass").value.trim();
+  const name=$("#c_name").value.trim(),details=$("#c_details").value.trim(),invoicing=$("#c_inv").checked,quotes=$("#c_quo").checked,currency=$("#c_cur").value,showMac=$("#c_mac").checked,tpl=$("#c_tpl")?.value||"",theme=$("#c_theme")?.value||"",pw=$("#c_adminPass").value.trim();
   if(!name){toast("Type the company name");return}
   const gv=id=>($("#"+id)?.value||"").trim(),owner={ownName:gv("c_ownName"),ownPhone:gv("c_ownPhone"),ownEmail:gv("c_ownEmail"),ownNotes:gv("c_ownNotes")};
   let adminName=old.adminName,adminUser=old.adminUser;
@@ -1358,21 +1359,21 @@ async function saveCompany(){
       await publishTicket(adminUser,pw,club);
       await sendDoc("settings/users",{list:[admin],updatedAt:now},now,club);
       const logoId=await sendLogo(club,now);
-      await sendDoc("settings/company",{name,footer:details,logoId,logoUrl:"",brandLogos:[],showMac,depts,machines,tpl},now,club);
+      await sendDoc("settings/company",{name,footer:details,logoId,logoUrl:"",brandLogos:[],showMac,depts,machines,tpl,theme},now,club);
       const cu=curOf(currency);await sendDoc("settings/invoicing",{...INV0,enabled:invoicing,quotes,currency,taxName:cu.tax,vatRate:cu.rate,vat:cu.rate>0},now,club);
       await sendDoc("settings/account",{active:true},now,club);
-      await db.collection("companies").add({name,details,invoicing,quotes,currency,showMac,depts,machines,tpl,logoThumb:logoId?(S.coForm.thumb||""):"",...owner,adminName,adminUser,adminId:admin.id,active:true,sk,logoId,createdAt:now});
+      await db.collection("companies").add({name,details,invoicing,quotes,currency,showMac,depts,machines,tpl,logoThumb:logoId?(S.coForm.thumb||""):"",...owner,theme,adminName,adminUser,adminId:admin.id,active:true,sk,logoId,createdAt:now});
       toast(S.logoFailed?name+" added, but the logo didn't upload. Open Edit and choose it again":name+" added. The admin can sign in now");
     }else{
       const club=clubOf(old.sk);
       const newLogo=await sendLogo(club,now);
       const oldDepts=Array.isArray(old.depts)?old.depts:DEPTS.map(d=>d[1]);
-      if(newLogo||name!==old.name||details!==(old.details||"")||showMac!==(old.showMac===true)||tpl!==(old.tpl||"")||machines!==(old.machines!==false)||depts.join("|")!==oldDepts.join("|")){const cur=await readDocC(club,"settings/company")||{};await sendDoc("settings/company",{logoId:"",logoUrl:"",brandLogos:[],...cur,name,footer:details,showMac,depts,machines,tpl,...(newLogo?{logoId:newLogo}:{})},now,club)}
+      if(newLogo||name!==old.name||details!==(old.details||"")||showMac!==(old.showMac===true)||tpl!==(old.tpl||"")||theme!==(old.theme||"")||machines!==(old.machines!==false)||depts.join("|")!==oldDepts.join("|")){const cur=await readDocC(club,"settings/company")||{};await sendDoc("settings/company",{logoId:"",logoUrl:"",brandLogos:[],...cur,name,footer:details,showMac,depts,machines,tpl,theme,...(newLogo?{logoId:newLogo}:{})},now,club)}
       if(invoicing!==!!old.invoicing||quotes!==!!old.quotes||currency!==(old.currency||"ZAR")){const cur={...INV0,...(await readDocC(club,"settings/invoicing")||{})};
         const cu=curOf(currency),chg=currency!==(cur.currency||"ZAR");await sendDoc("settings/invoicing",{...cur,enabled:invoicing,quotes,currency,...(chg?{taxName:cu.tax,vatRate:cu.rate}:{})},now,club)}
       if(pw){await publishTicket(adminUser,pw,club);LS("pwDone:"+adminUser,String(Date.now()));S.pwReqs=(S.pwReqs||[]).filter(r=>r.u!==adminUser);const cur=await readDocC(club,"settings/users");
         if(cur?.list){const list=cur.list.map(x=>x.id===old.adminId?{...x,pv:(x.pv||1)+1}:x);await sendDoc("settings/users",{list,updatedAt:now},now,club)}}
-      await db.doc("companies/"+old.id).update({name,details,invoicing,quotes,currency,showMac,depts,machines,tpl,...owner,...(newLogo?{logoId:newLogo,logoThumb:S.coForm.thumb||""}:{}),updatedAt:now});
+      await db.doc("companies/"+old.id).update({name,details,invoicing,quotes,currency,showMac,depts,machines,tpl,theme,...owner,...(newLogo?{logoId:newLogo,logoThumb:S.coForm.thumb||""}:{}),updatedAt:now});
       toast(S.logoFailed?"Company saved, but the logo didn't upload. Check the signal and choose it again":"Company saved");
     }
     S.coForm=null;render();
@@ -1471,6 +1472,10 @@ function pickMachine(i){const m=(S.formMach||[])[i];if(!m)return;$("#f_equipment
 const NRB_INC=["Wheels","Utensils (whisk, beater, hook, bowl)","Shafts","Bearings","Belts & V-belts","Sprocket and chains","Electric work and any mechanical parts (motors, gear box, gears)","Scrapers / blades","Curling chain","All covers","Paint","Does the machine start","If the machine starts, does it run","Did the machine come with a plug"];
 const NRB_AFTER=["All belts checked that they are tight and aligned","Grab screws in and tight","All bolts and electrical wiring are neat","Paint job: no runs and tears","Test: 100%"];
 const NRB_FINAL=["Paint job: check for any touch-up that might be needed","All covers are neat and bolted tight","NRB stickers","Danger stickers"];
+/* company colours: the standard navy and yellow, or a company's own */
+const THEMES={orange:{name:"ZSP black and orange",css:{"--navy":"#1E1E1E","--navy-2":"#383838","--navy-soft":"#F3ECE5","--yellow":"#EA7317","--yellow-deep":"#C95F0E"},pdfHead:[248,201,160]}};
+function applyTheme(t){const r=document.documentElement.style,T=THEMES[t];for(const k of ["--navy","--navy-2","--navy-soft","--yellow","--yellow-deep"])r.removeProperty(k);if(T)for(const [k,v] of Object.entries(T.css))r.setProperty(k,v);
+  const m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",T?T.css["--navy"]:"#16254E")}
 const TPL={
   "nrb-job":{name:"Job card",title:"JOB CARD",sections:[
     {legend:"Job",fields:[{k:"jobNo",l:"Job no."},{k:"date",l:"Date",t:"date"}]},
@@ -1578,7 +1583,7 @@ function tplDetail(c){
 /* the PDF, laid out like the company's own book */
 async function tplPdf(c,mode,btn){
   const T=TPL[c.tpl];const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:"mm",format:"a4"});const L=await logoData();
-  const INKc=[20,24,32],LINE=[90,96,110],HEAD=[183,199,227];
+  const INKc=[20,24,32],LINE=[90,96,110],HEAD=THEMES[S.company.theme]?.pdfHead||[183,199,227];
   const grid={theme:"grid",margin:{left:12,right:12,bottom:14},styles:{lineColor:LINE,lineWidth:0.25,cellPadding:{top:0.9,bottom:0.9,left:1.6,right:1.6},valign:"middle",textColor:INKc,fontSize:8.2},headStyles:{fillColor:HEAD,textColor:INKc,fontStyle:"bold",halign:"center",fontSize:8.2}};
   // header: logo, company details, job box
   let x0=12;if(L.co){const im=L.co,h=26,w=Math.min(h*im.w/im.h,40);doc.addImage(im.data,"JPEG",x0,8,w,w*im.h/im.w);x0+=w+6}
@@ -2350,7 +2355,7 @@ async function checkSetup(){
   try{const s=await api("/api/status");S.needSetup=!!s.needSetup}catch(_){S.needSetup=false}
   if(S.needSetup&&S.view==="login"&&!S.loginMode&&!$("#l_user")?.value)render();
 }
-function clearSession(){isDev=false;SY.token="";LS("token",null);LS("profile",null);profile=null;isAdmin=false;meId=null;S.myName=""}
+function clearSession(){applyTheme("");isDev=false;SY.token="";LS("token",null);LS("profile",null);profile=null;isAdmin=false;meId=null;S.myName=""}
 function forceSignOut(msg){stopData();relayOff();clearSession();S.view="login";S.loginMode=null;render();showSync();if(msg)toast(msg);checkSetup()}
 async function doLogin(){
   const un=normUser($("#l_user").value),pw=$("#l_pass").value;
@@ -2673,7 +2678,7 @@ async function pullLinks(){
 function stopData(){
   while(unsubs.length){try{unsubs.pop()()}catch(_){}}
   for(const k of Object.keys(vanSubs)){try{vanSubs[k]()}catch(_){}delete vanSubs[k]}
-  S.company={name:"",footer:"",logoId:"",logoUrl:"",brandLogos:[]};S.cards=[];S.customers=[];S.invoices=[];S.quotes=[];S.invCfg=null;S.companies=[];S.coForm=null;S.invForm=null;S.pick=null;S.vans={};S.techs=[];S.team=[];S.loaded=false;S.error=null;S.form=null;S.partForm=null;S.teamForm=null;S.detailId=null;
+  S.company={name:"",footer:"",logoId:"",logoUrl:"",brandLogos:[]};applyTheme("");S.cards=[];S.customers=[];S.invoices=[];S.quotes=[];S.invCfg=null;S.companies=[];S.coForm=null;S.invForm=null;S.pick=null;S.vans={};S.techs=[];S.team=[];S.loaded=false;S.error=null;S.form=null;S.partForm=null;S.teamForm=null;S.detailId=null;
 }
 function startData(){
   if(isDev){unsubs.push(db.collection("companies").onSnapshot(snap=>{S.companies=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.sk);softRender()}));
@@ -2693,7 +2698,7 @@ function startData(){
     softRender();clearTimeout(trQueue.t);trQueue.t=setTimeout(trQueue,800);
   }));
   unsubs.push(db.collection("customers").onSnapshot(snap=>{S.customers=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.name).sort((a,b)=>(a.name+a.site).localeCompare(b.name+b.site));softRender()}));
-  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};setTimeout(noteAcctCompany,500);if(ONPC&&isAdmin&&!isDev&&!S._pcJoin){S._pcJoin=1;setTimeout(pcJoin,2500)}if(relayMode()){useServer(d.serverUrls||d.server||"");if(d.serverPk&&!S._srvChecked){S._srvChecked=1;setTimeout(srvRefresh,4000)}}S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac===true,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,tpl:TPL_SETS[d.tpl]?d.tpl:"",lang:LANG_NAMES[d.lang]?d.lang:"en",server:d.server||"",serverPk:d.serverPk||"",logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};
+  unsubs.push(db.doc("settings/company").onSnapshot(s=>{const d=s.exists?s.data():{};setTimeout(noteAcctCompany,500);if(ONPC&&isAdmin&&!isDev&&!S._pcJoin){S._pcJoin=1;setTimeout(pcJoin,2500)}if(relayMode()){useServer(d.serverUrls||d.server||"");if(d.serverPk&&!S._srvChecked){S._srvChecked=1;setTimeout(srvRefresh,4000)}}S.company={name:d.name||MACADAMS.name,footer:d.footer||MACADAMS.footer,showMac:d.showMac===true,depts:Array.isArray(d.depts)?d.depts:null,machines:d.machines!==false,tpl:TPL_SETS[d.tpl]?d.tpl:"",theme:THEMES[d.theme]?d.theme:"",lang:LANG_NAMES[d.lang]?d.lang:"en",server:d.server||"",serverPk:d.serverPk||"",logoId:d.logoId||"",logoUrl:"",brandLogos:Array.isArray(d.brandLogos)?d.brandLogos:[]};applyTheme(S.company.theme);
     $("#coName").textContent=coTitle();setLogo();softRender()}));
 }
 /* ---------- app updates (see vendor.js) ---------- */
