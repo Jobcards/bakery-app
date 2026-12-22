@@ -128,6 +128,9 @@ jobs:
           echo '{"main":"dist/server-bundle.js","output":"dist/sea-prep.blob","disableExperimentalSEAWarning":true}' > sea-config.json
           node --experimental-sea-config sea-config.json
           cp "$(command -v node)" dist/JobCardsServer.exe
+          # take node.exe's own signature off first, or the packed exe can't be signed again (Store error 0x800700C1)
+          SIGNTOOL="$(ls "/c/Program Files (x86)/Windows Kits/10/bin/"*/x64/signtool.exe | sort | tail -1)"
+          "$SIGNTOOL" remove //s dist/JobCardsServer.exe
           npx --yes postject dist/JobCardsServer.exe NODE_SEA_BLOB dist/sea-prep.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
           cp -r server/public dist/public
           cp installer/Start.vbs dist/Start.vbs
@@ -163,6 +166,12 @@ jobs:
           $pubName = if ($env:STORE_PUBLISHER_NAME) { $env:STORE_PUBLISHER_NAME } else { "Smarties Designing" }
           (Get-Content installer\msix\AppxManifest.xml -Raw).Replace("__NAME__", $name).Replace("__PUBLISHER__", $pub).Replace("__PUBLISHER_NAME__", $pubName).Replace("__BUILD__", "${{ github.run_number }}") | Set-Content -Encoding utf8 "$d\AppxManifest.xml"
           $mk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName | Select-Object -Last 1
+          # prove the program inside can be signed, as the Store does (test certificate on a copy)
+          $st = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=SignTest" -CertStoreLocation Cert:\CurrentUser\My
+          Copy-Item $f dist\signtest.exe
+          & $st.FullName sign /fd SHA256 /sha1 $cert.Thumbprint dist\signtest.exe
+          if ($LASTEXITCODE -ne 0) { throw "the program could not be signed" }
           & $mk.FullName pack /d $d /p dist\Workforce.msix /o
           if (!(Test-Path dist\Workforce.msix)) { throw "no msix" }
           "STORE_READY=True" >> $env:GITHUB_ENV
