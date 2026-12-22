@@ -644,7 +644,7 @@ document.addEventListener("click",e=>{
   else if(t.dataset.brm!=null){keepSettingsInputs();const a=brandDraft().slice();a.splice(+t.dataset.brm,1);S.brandDraft=a;render()}
   else if(t.id==="settingsBtn"){S.logoDraft=null;S.setDraft=null;S.brandDraft=null;S.view="settings";render()}
   else if(t.id==="logoRm"){keepSettingsInputs();S.logoDraft={id:"",url:""};render()}
-  else if(t.id==="fab"){if(coTpls().length){S.view="tplpick";render()}else startForm(null)}
+  else if(t.id==="fab"){const tl=coTpls();if(tl.length>1){S.view="tplpick";render()}else if(tl.length===1)startForm(null,{tpl:tl[0]});else startForm(null)}
   else if(t.dataset.newtpl){startForm(null,{tpl:t.dataset.newtpl})}
   else if(t.dataset.go){S.view=t.dataset.go;render()}
   else if(t.dataset.open){S.detailId=t.dataset.open;S.confirmDel=false;S.view="detail";render()}
@@ -1490,8 +1490,23 @@ const TPL={
     {legend:"After assembly",check:{k:"x.after",items:NRB_AFTER}},
     {legend:"Final check",check:{k:"x.final",items:NRB_FINAL}}],
     sign:{legend:"Sign off",name:"Signed off by",hint:"Sign here with a finger"}},
+  "zsp-job":{name:"Job card",title:"JOB CARD",jobLabel:"JB",sections:[
+    {legend:"Job",fields:[{k:"jobNo",l:"JB no."},{k:"date",l:"Date",t:"date"}]},
+    {legend:"Call",fields:[{k:"customer",l:"Store",t:"cust",half:1},{k:"x.town",l:"Town",half:1},{k:"x.calledBy",l:"Call placed by",half:1},{k:"x.position",l:"Position",half:1},{k:"x.callTime",l:"Time",t:"time",half:1},{k:"x.receivedBy",l:"Call received by",half:1},
+      {k:"x.prio",l:"Priority",t:"choice",opts:[["urgent","Urgent"],["standard","Standard"],["planned","Planned"]]},{k:"x.instruction",l:"Instruction from person that logged the call",t:"area"}]},
+    {legend:"Site and travel",fields:[{k:"site",l:"Location",half:1},{k:"x.vehicle",l:"Vehicle registration",half:1},{k:"x.startKm",l:"Start km",half:1},{k:"x.endKm",l:"End km",half:1},{k:"x.startTime",l:"Start time",t:"time",half:1},{k:"x.endTime",l:"End time",t:"time",half:1}]},
+    {legend:"On site",fields:[{k:"x.responsible",l:"Person responsible",half:1},{k:"x.siteDate",l:"Date",t:"date",half:1},{k:"timeIn",l:"Time in",t:"time",half:1},{k:"timeOut",l:"Time out",t:"time",half:1}]},
+    {legend:"Equipment",lines:{k:"x.equip",cols:[["equip","Equipment"],["model","Model"],["serial","Serial"]],rows:2}},
+    {legend:"Findings",fields:[{k:"x.findings",l:"Findings",t:"area"}]},
+    {legend:"Description of repairs",fields:[{k:"work",l:"Description of repairs",t:"area"}]},
+    {legend:"Parts used",van:1,side:1,lines:{k:"x.used",cols:[["qty","Qty","num"],["desc","Part"]],rows:3}},
+    {legend:"Parts needed",side:1,lines:{k:"x.needed",cols:[["qty","Qty","num"],["desc","Part"]],rows:3}},
+    {legend:"Completion",fields:[{k:"x.orderNo",l:"Order number"},{k:"x.complete",l:"Complete",t:"choice",opts:[["yes","Yes"],["no","No"]]},{k:"x.reason",l:"If no, give reason"},{k:"x.rep",l:"Responsible person (company / store / site)"}]},
+    {legend:"Office action to job",fields:[{k:"x.po",l:"Purchase order",half:1},{k:"x.so",l:"Sales order",half:1},{k:"x.quote",l:"Quote",half:1},{k:"x.inv",l:"Invoice",half:1}]}],
+    sign:{legend:"Job signed off by",name:"Name",hint:"Sign here with a finger"},
+    terms:"Please see our terms and conditions on the reverse side of this page as this forms part of a contractual agreement. By signing you agree to all terms and conditions, furthermore you agree that you are satisfied with work done and parts used as stipulated. All parts remain the property of Zululand Service Providers until paid in full."},
 };
-const TPL_SETS={nrb:{name:"NRB Bakery Equipment: job card and workshop in-house sheet",tpls:["nrb-job","nrb-ws"]}};
+const TPL_SETS={nrb:{name:"NRB Bakery Equipment: job card and workshop in-house sheet",tpls:["nrb-job","nrb-ws"]},zsp:{name:"Zululand Service Providers: JB job card",tpls:["zsp-job"]}};
 const coTpls=()=>(TPL_SETS[S.company.tpl]?.tpls)||[];
 const tplGet=(f,k)=>k.startsWith("x.")?(f.x||{})[k.slice(2)]:f[k];
 const tplSet=(f,k,v)=>{if(k.startsWith("x.")){f.x=f.x||{};f.x[k.slice(2)]=v}else f[k]=v};
@@ -1569,22 +1584,28 @@ async function tplPdf(c,mode,btn){
   let x0=12;if(L.co){const im=L.co,h=26,w=Math.min(h*im.w/im.h,40);doc.addImage(im.data,"JPEG",x0,8,w,w*im.h/im.w);x0+=w+6}
   doc.setFont("helvetica","normal");doc.setFontSize(8.5);doc.setTextColor(...INKc);coLines().slice(0,7).forEach((l,i)=>doc.text(l,Math.max(x0,52),11+i*4));
   doc.setDrawColor(...LINE);doc.setLineWidth(0.3);doc.rect(150,8,48,30);doc.line(150,16,198,16);doc.line(150,30,198,30);
-  doc.setFontSize(9);doc.setFont("helvetica","bold");doc.text(`JOB: ${c.jobNo||""}`,152,13.5);
+  doc.setFontSize(9);doc.setFont("helvetica","bold");doc.text(`${T.jobLabel||"JOB"}: ${c.jobNo||""}`,152,13.5);
   doc.setFont("helvetica","normal");doc.setFontSize(7.5);doc.text("Technician name",174,20,{align:"center"});doc.setFontSize(9.5);doc.setFont("helvetica","bold");doc.text(techName(c.techId)||"",174,26,{align:"center"});
   doc.setFont("helvetica","normal");doc.setFontSize(9);doc.text(`Date: ${fmtDate(c.date)}`,152,35);
   let y=44;doc.setFont("helvetica","bold");doc.setFontSize(12);doc.text(T.title,105,y,{align:"center"});y+=2;
   const tot=tplTotals(c);
   for(const s of T.sections){
-    if(s.fields&&!s.check){const rows=s.fields.filter(x=>!["jobNo","date"].includes(x.k)).map(x=>{let v=tplGet(c,x.k)??"";if(x.t==="choice")v=x.opts.map(([k,l])=>(v===k?"[X] ":"[  ] ")+l.replace(/ \(.*\)/,"")).join("   ");return [x.l,String(v)]});
-      if(rows.length){doc.autoTable({...grid,startY:y+1.5,head:s.check||s.legend==="Job"?undefined:[[{content:s.legend.toUpperCase(),colSpan:2}]],columnStyles:{0:{cellWidth:52,fontStyle:"bold"}},body:rows});y=doc.lastAutoTable.finalY}}
+    if(s.fields&&!s.check){const fl=s.fields.filter(x=>!["jobNo","date"].includes(x.k)),val=x=>{let v=tplGet(c,x.k)??"";if(x.t==="choice")v=x.opts.map(([k,l])=>(v===k?"[X] ":"[  ] ")+l.replace(/ \(.*\)/,"")).join("   ");else if(x.t==="date"&&v)v=fmtDate(v);return String(v)};
+      if(fl.length===1&&fl[0].t==="area"){doc.autoTable({...grid,startY:y+1.5,head:[[s.legend.toUpperCase()]],body:[[{content:val(fl[0]),styles:{minCellHeight:11,valign:"top"}}]]});y=doc.lastAutoTable.finalY}
+      else if(fl.length){const rows=[];let pend=null;const B={fontStyle:"bold"};
+        for(const x of fl){if(x.half){if(pend){rows.push([{content:pend.l,styles:B},val(pend),{content:x.l,styles:B},val(x)]);pend=null}else pend=x}
+          else{if(pend){rows.push([{content:pend.l,styles:B},{content:val(pend),colSpan:3}]);pend=null}rows.push([{content:x.l,styles:B},{content:val(x),colSpan:3}])}}
+        if(pend)rows.push([{content:pend.l,styles:B},{content:val(pend),colSpan:3}]);
+        doc.autoTable({...grid,startY:y+1.5,head:s.legend==="Job"?undefined:[[{content:s.legend.toUpperCase(),colSpan:4}]],columnStyles:{0:{cellWidth:40},2:{cellWidth:34}},body:rows});y=doc.lastAutoTable.finalY}}
     if(s.check){const v=tplGet(c,s.check.k)||[];doc.autoTable({...grid,startY:y+1.5,head:[[{content:s.legend.toUpperCase(),colSpan:4}],["DESCRIPTION","YES","NO","N/A"]],columnStyles:{1:{cellWidth:14,halign:"center"},2:{cellWidth:14,halign:"center"},3:{cellWidth:14,halign:"center"}},
       body:s.check.items.map((it,i)=>[it,v[i]==="yes"?"X":"",v[i]==="no"?"X":"",v[i]==="na"?"X":""])});y=doc.lastAutoTable.finalY;
       if(s.fields){const nt=s.fields.map(x=>tplGet(c,x.k)).filter(Boolean).join("\n");if(nt){doc.autoTable({...grid,startY:y,body:[[`Notes: ${nt}`]]});y=doc.lastAutoTable.finalY}}}
-    if(s.lines){const Lx=s.lines,rows=(tplGet(c,Lx.k)||[]).map(r=>Lx.cols.map(([k,,t])=>t==="money"?(r[k]?money(num0(r[k])):""):String(r[k]||"")));
+    if(s.lines){const si=T.sections.indexOf(s),sideL=s.side&&T.sections[si+1]?.side,sideR=s.side&&T.sections[si-1]?.side,mg=sideL?{left:12,right:106}:sideR?{left:106,right:12}:null;if(sideR)y=S._sideY;const Lx=s.lines,rows=(tplGet(c,Lx.k)||[]).map(r=>Lx.cols.map(([k,,t])=>t==="money"?(r[k]?money(num0(r[k])):""):String(r[k]||"")));
       for(const u of c.partsUsed||[])rows.push(Lx.cols.map(([k,,t])=>k==="desc"?[u.partNo,u.desc].filter(Boolean).join(" "):k==="qty"?String(u.qty):t==="money"?money((+u.qty||0)*(+u.price||0)):""));
       while(rows.length<3)rows.push(Lx.cols.map(()=>""));
       const money1=Lx.cols.findIndex(x=>x[2]==="money");if(money1>=0)rows.push([...Lx.cols.map((_,i)=>i===money1?money(tot.spares):i===money1-1?"TOTAL":"")]);
-      doc.autoTable({...grid,startY:y+1.5,head:[[{content:s.legend.toUpperCase(),colSpan:Lx.cols.length}],Lx.cols.map(([,l])=>l.toUpperCase())],columnStyles:Object.fromEntries(Lx.cols.map(([,,t],i)=>[i,t?{cellWidth:t==="money"?32:16,halign:"right"}:{}])),body:rows});y=doc.lastAutoTable.finalY}
+      doc.autoTable({...grid,startY:y+1.5,...(mg?{margin:{...grid.margin,...mg}}:{}),head:[[{content:s.legend.toUpperCase(),colSpan:Lx.cols.length}],Lx.cols.map(([,l])=>l.toUpperCase())],columnStyles:Object.fromEntries(Lx.cols.map(([,,t],i)=>[i,t?{cellWidth:t==="money"?32:12,halign:"right"}:{}])),body:rows});
+      if(sideL){S._sideY=y;S._sideEnd=doc.lastAutoTable.finalY}else if(sideR)y=Math.max(S._sideEnd||0,doc.lastAutoTable.finalY);else y=doc.lastAutoTable.finalY}
     if(s.money){doc.autoTable({...grid,startY:y+1.5,margin:{left:120,right:12},columnStyles:{0:{halign:"right"},1:{halign:"right",cellWidth:34,fontStyle:"bold"}},
       body:[["Spares",money(tot.spares)],["Labour",money(tot.labour)],["Transport",money(tot.transport)],["Total excl.",money(tot.excl)],["Total incl.",money(tot.incl)]]});y=doc.lastAutoTable.finalY}
   }
@@ -1593,7 +1614,8 @@ async function tplPdf(c,mode,btn){
   doc.setFont("helvetica","normal");doc.setFontSize(9);doc.text(`${T.sign.name}: ${c.signName||""}`,12,y+5);
   if(c.signId){try{const im=await imgData(await blobUrl(c.signId));doc.addImage(im.data,"JPEG",120,y-2,40,40*im.h/im.w)}catch(_){}}
   doc.text("Signature:",100,y+5);
-  y+=16;const bank=(S.company.footer||"").split("\n").find(l=>/bank|absa|fnb|nedbank|standard|capitec/i.test(l));
+  y+=T.terms?9:16;if(T.terms){doc.setFont("helvetica","normal");doc.setFontSize(6.8);doc.setTextColor(...INKc);const tl=doc.splitTextToSize(T.terms,186);if(y+tl.length*3>283){doc.addPage();y=16}doc.text(tl,12,y);y+=tl.length*3+4;doc.setFontSize(9)}
+  const bank=(S.company.footer||"").split("\n").find(l=>/bank|absa|fnb|nedbank|standard|capitec/i.test(l));
   if(bank){doc.setFont("helvetica","bold");doc.text("Banking details:",12,Math.min(y,285));doc.setFont("helvetica","normal");doc.text(bank,12,Math.min(y+4.5,289))}
   const name=`${c.jobNo||"job"}.pdf`;
   if(mode==="print")await printFile(name,doc.output("blob"));else await saveFile(name,doc.output("blob"),btn);
