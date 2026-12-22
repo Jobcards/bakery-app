@@ -2776,6 +2776,7 @@ const isIdle=()=>["list","login","wait","dev","cust","reports","inv","van"].incl
 function updBar(html){const b=$("#updBar");if(!b)return;b.innerHTML=html||"";b.hidden=!html}
 window.onFlavor=()=>{try{setLogo();render()}catch(_){}};
 window.onUpdate=info=>{
+  if(info.type==="store"){S.apkUrl=info.url;updBar(`<div class="updbar"><span>A new version of the app (${esc(info.version||"")}) is in Google Play.</span><button class="btn icon-btn" id="updApk" type="button">Update</button></div>`);return}
   if(info.type==="apk"){S.apkUrl=info.url;updBar(`<div class="updbar"><span>A new version of the app (${esc(info.version||"")}) is ready to install.</span><button class="btn icon-btn" id="updApk" type="button">Download</button></div>`);return}
   if(isIdle()){toast("Updating the app…");setTimeout(()=>U()&&Updater.apply(),900)}
   else updBar(`<div class="updbar"><span>An app update is ready.</span><button class="btn icon-btn" id="updNow" type="button">Update now</button></div>`);

@@ -90,7 +90,10 @@ window.Updater = {
       }
       if (!u) return "offline";
       const native = await this.nativeBuild(), web = +u.web || 0;
-      if (native && native < (+u.minNative || 0)) { window.onUpdate && window.onUpdate({ type: "apk", version: u.version, url: window.APP_FLAVOR === "general" ? (u.apkGeneral || u.apk) : u.apk }); return "apk"; }
+      if (native && native < (+u.minNative || 0)) {
+        let info = {}; try { info = await App.getInfo(); } catch (_) {}
+        if (/-play$/.test(info.version || "")) { window.onUpdate && window.onUpdate({ type: "store", version: u.version, url: "https://play.google.com/store/apps/details?id=" + info.id }); return "apk"; }
+        window.onUpdate && window.onUpdate({ type: "apk", version: u.version, url: window.APP_FLAVOR === "general" ? (u.apkGeneral || u.apk) : u.apk }); return "apk"; }
       if (web <= +thisBuild() || String(web) === lsGet("upd.bad")) return "current";
       const pending = JSON.parse(lsGet("upd.pending") || "null");
       if (pending && pending.build === web) { window.onUpdate && window.onUpdate({ type: "web", build: web }); return "web"; }

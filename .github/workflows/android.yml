@@ -59,6 +59,20 @@ jobs:
           }
           build macadams com.bakerytech.jobcards "Workforce" BakeryJobCards.apk
           build general com.bakerytech.jobcards.general "Job Cards" JobCards.apk
+          # Google Play: release app bundles (.aab), same key, marked "-play" so Play does the native updates
+          bundle() {
+            rm -rf android
+            node -e 'const f="capacitor.config.json",c=JSON.parse(require("fs").readFileSync(f));c.appId=process.argv[1];c.appName=process.argv[2];require("fs").writeFileSync(f,JSON.stringify(c,null,2))' "$2" "$3"
+            npx cap add android
+            FLAVOR=$1 PLAY=1 node scripts/patch-android.mjs
+            npx cap sync android
+            echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+            (cd android && ./gradlew bundleRelease --no-daemon)
+            cp android/app/build/outputs/bundle/release/app-release.aab "$4"
+            keytool -printcert -jarfile "$4" | tee /dev/stderr | grep -qi "9A:2B:87:C8" || { echo "::error::$4 is not signed with the app's key"; exit 1; }
+          }
+          bundle macadams com.bakerytech.jobcards "Workforce" Workforce-play.aab
+          bundle general com.bakerytech.jobcards.general "Job Cards" JobCards-play.aab
           git checkout -- capacitor.config.json
 
       - uses: actions/upload-artifact@v4
@@ -67,6 +81,8 @@ jobs:
           path: |
             BakeryJobCards.apk
             JobCards.apk
+            Workforce-play.aab
+            JobCards-play.aab
 
       - name: Pack the company server
         run: cd server && zip -qr ../JobCardsServer.zip server.js nostr.js public "Start Server.bat" README.txt
@@ -80,6 +96,8 @@ jobs:
           files: |
             BakeryJobCards.apk
             JobCards.apk
+            Workforce-play.aab
+            JobCards-play.aab
             JobCardsServer.zip
           make_latest: true
 

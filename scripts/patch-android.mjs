@@ -14,7 +14,9 @@ if (!m.includes("android.permission.CAMERA")) {
 const gradle = "android/app/build.gradle";
 let g = readFileSync(gradle, "utf8");
 const code = parseInt(process.env.BUILD_NUMBER || "1", 10);
-g = g.replace(/versionCode \d+/, `versionCode ${code}`).replace(/versionName "[^"]*"/, `versionName "1.0.${code}"`);
+// the Google Play build is marked "-play": Play installs its updates, so it never offers an APK download
+const PLAY = process.env.PLAY === "1";
+g = g.replace(/versionCode \d+/, `versionCode ${code}`).replace(/versionName "[^"]*"/, `versionName "1.0.${code}${PLAY ? "-play" : ""}"`);
 // Always sign with our own key (ci/signing.keystore.enc), never a throwaway one, so a new APK installs over the old app
 const ks = process.env.SIGNING_KEYSTORE;
 if (ks && !g.includes("SIGNING_KEYSTORE")) {
@@ -26,7 +28,16 @@ if (ks && !g.includes("SIGNING_KEYSTORE")) {
             keyAlias "androiddebugkey"
             keyPassword "android"
         }
+        release {
+            storeFile file(System.getenv("SIGNING_KEYSTORE"))
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
     }`);
+  // the Play bundle is a release build, signed with the same key as the APKs (so Play can update phones that have the APK)
+  g = g.replace(/buildTypes\s*\{\s*release\s*\{/, (x) => x + "\n            signingConfig signingConfigs.release");
+  if (!g.includes("signingConfig signingConfigs.release")) throw new Error("Couldn't set the release signing");
 }
 writeFileSync(gradle, g);
 // Print button: our own small plugin (native/PrintPlugin.java), registered in MainActivity
