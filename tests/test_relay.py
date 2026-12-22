@@ -384,8 +384,8 @@ async def main():
     await zp.wait_for_function("getComputedStyle(document.documentElement).getPropertyValue('--yellow').trim().toUpperCase()==='#EA7317'",timeout=20000); ok("ZSP gets its black and orange colours",True)
     ok("other companies keep navy and yellow",(await sp.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--yellow').trim().toUpperCase()"))=="#F2D22E")
     await zp.click("#fab"); await zp.wait_for_selector("#x_calledBy",timeout=10000); ok("ZSP: + opens their JB job card straight away",await zp.locator("[data-newtpl]").count()==0)
-    await zp.fill("#f_customer","Boxer Empangeni"); await zp.fill("#x_town","Empangeni"); await zp.fill("#x_calledBy","Store manager"); await zp.fill("#x_position","Manager"); await zp.fill("#x_receivedBy","Office")
-    await zp.click("[data-xchoice='x.prio|urgent']"); await zp.fill("#x_instruction","Oven not heating"); await zp.fill("#f_site","Bakery"); await zp.fill("#x_vehicle","NDM 12345"); await zp.fill("#x_startKm","1000"); await zp.fill("#x_endKm","1060")
+    await zp.fill("#f_customer","Boxer"); await zp.fill("#f_site","Empangeni"); await zp.fill("#x_town","Empangeni"); await zp.fill("#x_calledBy","Store manager"); await zp.fill("#x_position","Manager"); await zp.fill("#x_receivedBy","Office")
+    await zp.click("[data-xchoice='x.prio|urgent']"); await zp.fill("#x_instruction","Oven not heating"); await zp.fill("#x_location","Bakery"); await zp.fill("#x_vehicle","NDM 12345"); await zp.fill("#x_startKm","1000"); await zp.fill("#x_endKm","1060")
     await zp.fill("#ln_x_equip_0_equip","Rational oven"); await zp.fill("#ln_x_equip_0_model","SCC 101"); await zp.fill("#ln_x_equip_0_serial","E11SH1234")
     await zp.fill("#x_findings","Element open circuit"); await zp.fill("#f_work","Replaced element"); await zp.fill("#ln_x_used_0_qty","1"); await zp.fill("#ln_x_used_0_desc","Heating element 9 kW"); await zp.fill("#ln_x_needed_0_qty","1"); await zp.fill("#ln_x_needed_0_desc","Door seal")
     await zp.fill("#x_orderNo","PO 5566"); await zp.click("[data-xchoice='x.complete|yes']"); await zp.fill("#x_rep","Mr Dlamini"); await shot(zp,"z1_zsp_job.png")
@@ -396,6 +396,17 @@ async def main():
     pages=subprocess.run(["pdfinfo",pth],capture_output=True,text=True).stdout
     ok("ZSP PDF like their book: JB box, call details, equipment, parts used/needed, terms",all(w in txt for w in ["JB:","Call placed by","[X] Urgent","Rational oven","Heating element 9 kW","Door seal","PARTS NEEDED","remain the property of Zululand Service Providers"]),txt[:400])
     ok("ZSP PDF is one page","Pages:           1" in pages,pages)
+    # customers with several stores (big retailers)
+    await zp.click("[data-go=list]") if await zp.locator("[data-go=list]").count() else None
+    await zp.click("#tabCust"); await zp.wait_for_selector("#addCust",timeout=10000); await zp.click("#addCust")
+    await zp.fill("#nc_name","Shoprite"); await zp.fill("#nc_site","Esikhawini"); await zp.fill("#nc_addr","Main Road, Esikhawini"); await zp.click("#addCustSave")
+    await zp.wait_for_selector("#addStore",timeout=15000); await zp.click("#addStore"); await zp.fill("#ns_site","Richards Bay"); await zp.fill("#ns_addr","Boardwalk"); await zp.click("#addStoreSave")
+    await zp.wait_for_selector(".card.cust:has-text('Richards Bay')",timeout=15000)
+    ok("a customer can have several stores",await zp.locator(".card.cust").count()==2)
+    await zp.click("[data-go=cust]"); await zp.wait_for_selector(".card.cust:has-text('Shoprite'):has-text('2 stores')",timeout=10000); ok("customer list shows the number of stores",True)
+    await zp.click("#tabList"); await zp.click("#fab"); await zp.wait_for_selector("#f_customer"); await zp.fill("#f_customer","Shoprite"); await zp.press("#f_customer","Tab")
+    opts=await zp.eval_on_selector_all("#storeList option","es=>es.map(e=>e.value)"); ok("the job card offers that customer's stores",set(opts)=={"Esikhawini","Richards Bay"},str(opts))
+    await zp.click("#cancelForm") if await zp.locator("#cancelForm").count() else None
     await b.close()
 relay=subprocess.Popen(["node",os.path.join(HERE,"relay.js"),"7447"],stdout=subprocess.DEVNULL)
 web=subprocess.Popen([sys.executable,"-m","http.server","8793","-d",os.path.join(ROOT,"www")],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(1.2)

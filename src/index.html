@@ -349,7 +349,7 @@ const ICONS={machine:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="
 const ic=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 const TITLES={list:"Job cards",detail:"Job card",van:"Van stock",reports:"Reports",settings:"Settings",who:"Welcome",login:"Sign in",wait:"Job cards",team:"Technicians",server:"Server",cust:"Customers",customer:"Customer",inv:"Invoices",invform:"Invoice",invview:"Invoice",quoview:"Quote",dev:"Companies"};
 function dayLabel(d){if(!d)return "No date";if(d===today())return "Today";const y=new Date();y.setDate(y.getDate()-1);if(d===y.toLocaleDateString("en-CA"))return "Yesterday";return new Date(d+"T00:00").toLocaleDateString("en-ZA",{weekday:"short",day:"numeric",month:"short"})}
-function setTab(v){{const tv=$("#tabVan");if(tv&&tv.lastChild&&tv.lastChild.nodeType===3){const want=isAdmin?"Inventory":"Van stock";if(tv.lastChild.nodeValue!==want)tv.lastChild.nodeValue=want}}$("#tabList").setAttribute("aria-selected",v==="list"||v==="detail"||v==="form");$("#tabVan").setAttribute("aria-selected",v==="van");$("#tabCust").setAttribute("aria-selected",v==="cust"||v==="customer");$("#tabReports").setAttribute("aria-selected",v==="reports");$("#tabTeam").setAttribute("aria-selected",v==="team");$("#tabInv").setAttribute("aria-selected",["inv","invform","invview","quoview"].includes(v));$("#tabInv").hidden=!billOn();$("#tabInvLbl").textContent=billLabel();
+function setTab(v){{const tv=$("#tabVan");if(tv&&tv.lastChild&&tv.lastChild.nodeType===3){const want=isAdmin?"Inventory":"Van stock";if(tv.lastChild.nodeValue!==want)tv.lastChild.nodeValue=want}}$("#tabList").setAttribute("aria-selected",v==="list"||v==="detail"||v==="form");$("#tabVan").setAttribute("aria-selected",v==="van");$("#tabCust").setAttribute("aria-selected",v==="cust"||v==="customer"||v==="custgroup");$("#tabReports").setAttribute("aria-selected",v==="reports");$("#tabTeam").setAttribute("aria-selected",v==="team");$("#tabInv").setAttribute("aria-selected",["inv","invform","invview","quoview"].includes(v));$("#tabInv").hidden=!billOn();$("#tabInvLbl").textContent=billLabel();
   const bare=["login","who","wait"].includes(v);document.querySelector(".tabbar").hidden=bare||isDev;$("#settingsBtn").hidden=bare;$("#tabTeam").hidden=!isAdmin;$("#tabServer").hidden=!(isAdmin&&!isDev&&ONPC);$("#tabServer").setAttribute("aria-selected",v==="server")}
 function render(){
   setTab(S.view);
@@ -369,6 +369,7 @@ function render(){
   else if(S.view==="server")app.innerHTML=serverView();
   else if(S.view==="cust")app.innerHTML=custListView();
   else if(S.view==="customer")app.innerHTML=customerView();
+  else if(S.view==="custgroup")app.innerHTML=custGroupView();
   else if(S.view==="inv")app.innerHTML=invListView();
   else if(S.view==="invform"){app.innerHTML=invFormView();renderInvLines()}
   else if(S.view==="invview")app.innerHTML=invView();
@@ -453,7 +454,7 @@ function formView(){
     </fieldset></div>
     <div class="section"><fieldset><legend>Customer</legend>
       <label>Customer / bakery<input id="f_customer" list="custList" autocomplete="off" value="${esc(f.customer)}" placeholder="e.g. store or bakery name"><datalist id="custList">${[...new Set(S.customers.map(c=>c.name))].map(n=>`<option value="${esc(n)}">`).join("")}</datalist></label>
-      <div class="grid2 stack-sm"><label>Branch / site<input id="f_site" list="siteList" autocomplete="off" value="${esc(f.site)}"><datalist id="siteList"></datalist></label><label>Site contact<input id="f_contact" value="${esc(f.contact)}" placeholder="Name and number"></label></div>
+      <div class="grid2 stack-sm"><label>Store / branch<input id="f_site" list="siteList" autocomplete="off" value="${esc(f.site)}"><datalist id="siteList"></datalist></label><label>Site contact<input id="f_contact" value="${esc(f.contact)}" placeholder="Name and number"></label></div>
       <label>Order / ref no.<input id="f_custRef" value="${esc(f.custRef)}"></label>
     </fieldset></div>
     <div class="section" ${usesMachines()?"":"hidden"}><fieldset><legend>Equipment</legend>
@@ -592,6 +593,11 @@ document.addEventListener("click",e=>{
   if(t.dataset.cooffyes||t.dataset.coon){S.coOff=null;toggleCompany(S.companies.find(x=>x.id===(t.dataset.cooffyes||t.dataset.coon)));return}
   if(t.id==="tabCust"){S.view="cust";render();return}
   if(t.dataset.cust){S.custId=t.dataset.cust;S.view="customer";render();return}
+  if(t.dataset.custg){S.custGroup=t.dataset.custg;S.addStore=false;S.view="custgroup";render();return}
+  if(t.id==="addCust"){S.addCust=true;render();$("#nc_name")?.focus();return}
+  if(t.id==="addCustCancel"){S.addCust=false;render();return}
+  if(t.id==="addStore"){S.addStore=true;render();$("#ns_site")?.focus();return}
+  if(t.id==="addStoreCancel"){S.addStore=false;render();return}
   if(t.id==="newHere"||t.dataset.machjob!=null){const c=S.customers.find(x=>x.id===S.custId);if(c){const m=t.dataset.machjob!=null?(c.machines||[])[+t.dataset.machjob]:null;startForm(null,{customer:c.name,site:c.site||"",contact:c.contact||"",...(m?{equipment:m.equipment||"",model:m.model||"",serial:m.serial||""}:{})})}return}
   if(t.dataset.rmmach!=null){removeMachine(+t.dataset.rmmach);return}
   if(t.dataset.mach!=null){pickMachine(+t.dataset.mach);return}
@@ -682,7 +688,7 @@ document.addEventListener("change",e=>{
   if(S.bb&&["bbWho","bbKind","bbDays"].includes(e.target.id)){const v=e.target.value;if(e.target.id==="bbWho")S.bb.who=v;else if(e.target.id==="bbKind")S.bb.kind=v;else{S.bb.days=+v;loadBB();return}render();return}
   const id=e.target.id;
   if(id==="c_logo"&&e.target.files[0]){pickCoLogo(e.target.files[0]);e.target.value="";return}
-  if(id==="f_customer"||id==="f_site"){custAssist(true);refreshLoans();return}
+  if(id==="f_customer"||id==="f_site"){custAssist(true);refreshLoans();const sl=$("#storeList");if(sl&&id==="f_customer"){const cu=slug($("#f_customer").value);sl.innerHTML=[...new Set(S.customers.filter(c=>!cu||slug(c.name)===cu).map(c=>c.site).filter(Boolean))].map(n=>`<option value="${esc(n)}">`).join("")}return}
   if(id==="brandIn"&&e.target.files.length){uploadBrands([...e.target.files]);e.target.value="";return}
   if(id==="langSel"||id==="langSelLogin"){setLang(e.target.value);return}
   if(id==="pcRestore"&&e.target.files[0]){const f=e.target.files[0];e.target.value="";if(!confirm(`Put back everything in ${f.name}? Newer changes are kept.`))return;toast("Restoring…");
@@ -693,7 +699,9 @@ document.addEventListener("change",e=>{
   if(id==="logoIn"&&e.target.files[0]){uploadLogo(e.target.files[0]);e.target.value="";return}
   if(id==="r_from"||id==="r_to"||id==="r_tech"){S.rep[id.slice(2)]=e.target.value;render()}
 });
-document.addEventListener("submit",e=>{e.preventDefault();if(e.target.id==="partForm")savePart();else if(e.target.id==="jobForm")saveCard();else if(e.target.id==="setForm")saveSettings();else if(e.target.id==="loginForm")doLogin();else if(e.target.id==="devResetForm")doDevReset();else if(e.target.id==="forgotForm")askNewPassword();else if(e.target.id==="setupForm")doSetup();else if(e.target.id==="teamForm")saveTeam();else if(e.target.id==="invForm")saveInvoice();else if(e.target.id==="coForm")saveCompany();else if(e.target.id==="billSetForm")saveBillSettings().catch(()=>toast("Couldn't save. Try again"))});
+document.addEventListener("submit",e=>{e.preventDefault();if(e.target.id==="partForm")savePart();else if(e.target.id==="jobForm")saveCard();else if(e.target.id==="setForm")saveSettings();else if(e.target.id==="loginForm")doLogin();else if(e.target.id==="devResetForm")doDevReset();else if(e.target.id==="forgotForm")askNewPassword();else if(e.target.id==="setupForm")doSetup();else if(e.target.id==="teamForm")saveTeam();else if(e.target.id==="invForm")saveInvoice();else if(e.target.id==="coForm")saveCompany();
+  else if(e.target.id==="addCustForm"){const v=id=>$("#"+id).value;saveStore(v("nc_name"),v("nc_site"),v("nc_addr"),v("nc_contact")).then(k=>{if(k){S.addCust=false;toast("Customer saved");S.custGroup=k;S.view=S.customers.filter(c=>slug(c.name)===k).length>0?"custgroup":"cust";render()}}).catch(()=>toast("Couldn't save. Try again"))}
+  else if(e.target.id==="addStoreForm"){const g=custGroups().find(x=>x.key===S.custGroup),v=id=>$("#"+id).value;if(g)saveStore(g.name,v("ns_site"),v("ns_addr"),v("ns_contact")).then(k=>{if(k){S.addStore=false;toast("Store added");render()}}).catch(()=>toast("Couldn't save. Try again"))}else if(e.target.id==="billSetForm")saveBillSettings().catch(()=>toast("Couldn't save. Try again"))});
 
 /* ---------- form ---------- */
 const FIELD_NAMES={jobType:"job type",dept:"department",partsNeeded:"parts needed",km:"km",signName:"signed by",serviceCo:"service company",jobNo:"job number",date:"date",timeIn:"time in",timeOut:"time out",customer:"customer",site:"site",contact:"contact",custRef:"order no.",equipment:"equipment",model:"model",serial:"serial",fault:"fault",work:"work done",parts:"parts",notes:"notes"};
@@ -1418,26 +1426,50 @@ async function rememberCustomer(card){
   d.machines=ms;d.updatedAt=Date.now();
   await db.doc("customers/"+id).set(d);
 }
+function custGroups(){const g=new Map();for(const c of S.customers){const k=slug(c.name);if(!g.has(k))g.set(k,{key:k,name:c.name,stores:[]});g.get(k).stores.push(c)}
+  for(const x of g.values())x.stores.sort((a,b)=>(a.site||"").localeCompare(b.site||""));return [...g.values()].sort((a,b)=>a.name.localeCompare(b.name))}
 function custListView(){
-  const q=(S.custQ||"").trim().toLowerCase();
-  const rows=S.customers.filter(c=>!q||[c.name,c.site,c.contact,...(c.machines||[]).flatMap(m=>[m.equipment,m.model,m.serial])].join(" ").toLowerCase().includes(q));
+  const q=(S.custQ||"").trim().toLowerCase(),hit=c=>!q||[c.name,c.site,c.contact,c.address,...(c.machines||[]).flatMap(m=>[m.equipment,m.model,m.serial])].join(" ").toLowerCase().includes(q);
+  const groups=custGroups().map(g=>({...g,shown:g.stores.filter(hit)})).filter(g=>g.shown.length);
   let body;
-  if(!S.customers.length)body=`<div class="empty"><h2>No customers yet</h2><p>Customers are added by themselves. Save a job card and the customer, site and machine are kept here for next time.</p></div>`;
-  else if(!rows.length)body=`<div class="empty"><p>No customers match this search.</p></div>`;
-  else body=rows.map(c=>{const n=(c.machines||[]).length,j=custJobs(c).length;return `<button type="button" class="card cust" data-cust="${esc(c.id)}">
-      <span class="t">${esc(c.name)}</span><span class="jn">${n} machine${n===1?"":"s"}</span>
-      <span class="s">${esc(c.site||"")}</span>
-      <span class="m"><span>${ic("doc")}${j} job card${j===1?"":"s"}</span>${c.contact?`<span>${ic("person")}${esc(c.contact)}</span>`:""}</span>
+  if(S.addCust)body=`<form id="addCustForm" class="section stack" novalidate><b>New customer</b>
+      <label>Customer name<input id="nc_name" list="ncList" autocomplete="off" placeholder="e.g. Boxer, Shoprite, Seaside Bakery"><datalist id="ncList">${custGroups().map(g=>`<option value="${esc(g.name)}">`).join("")}</datalist></label>
+      <label>First store / branch<input id="nc_site" placeholder="e.g. Empangeni, or Main"></label>
+      <label>Address<input id="nc_addr" placeholder="Street, town"></label>
+      <label>Contact<input id="nc_contact" placeholder="Name and number"></label>
+      <div class="row"><button class="btn" type="button" id="addCustCancel">Cancel</button><button class="btn primary" type="submit" id="addCustSave">Save customer</button></div></form>`;
+  else if(!S.customers.length)body=`<div class="empty"><h2>No customers yet</h2><p>Add a customer and its stores, or save a job card and the customer, store and machine are kept here for next time.</p></div>`;
+  else if(!groups.length)body=`<div class="empty"><p>No customers match this search.</p></div>`;
+  else body=groups.map(g=>{const n=g.stores.length,j=g.stores.reduce((a,c)=>a+custJobs(c).length,0),one=n===1?g.stores[0]:null;return `<button type="button" class="card cust" ${one?`data-cust="${esc(one.id)}"`:`data-custg="${esc(g.key)}"`}>
+      <span class="t">${esc(g.name)}</span><span class="jn">${n>1?`${n} stores`:esc(one.site||"")}</span>
+      <span class="s">${n>1?esc(g.shown.map(c=>c.site||"Main").slice(0,4).join(", ")+(g.shown.length>4?"…":"")):esc(one.address||"")}</span>
+      <span class="m"><span>${ic("doc")}${j} job card${j===1?"":"s"}</span>${one&&one.contact?`<span>${ic("person")}${esc(one.contact)}</span>`:""}</span>
     </button>`}).join("");
-  return `<div class="stack"><div class="row"><input class="search" id="cq" type="search" placeholder="Search customer, site, machine, serial…" value="${esc(S.custQ||"")}" aria-label="Search customers"></div>${body}</div>`;
+  return `<div class="stack"><div class="row"><input class="search" id="cq" type="search" placeholder="Search customer, store, machine, serial…" value="${esc(S.custQ||"")}" aria-label="Search customers">${canWrite&&!S.addCust?`<button class="btn icon-btn" id="addCust" type="button">${ic("plus")}Customer</button>`:""}</div>${body}</div>`;
+}
+function custGroupView(){
+  const g=custGroups().find(x=>x.key===S.custGroup);
+  if(!g)return `<div class="empty"><p>This customer was removed.</p><button class="btn" data-go="cust" type="button">Back to customers</button></div>`;
+  return `<div class="stack detail"><div class="jobhead"><div class="top"><button class="btn icon-btn back" data-go="cust" type="button">${ic("back")}Customers</button></div>
+      <h2>${esc(g.name)}</h2><span class="site">${g.stores.length} store${g.stores.length===1?"":"s"}</span></div>
+    ${S.addStore?`<form id="addStoreForm" class="section stack" novalidate><b>New store for ${esc(g.name)}</b>
+      <label>Store / branch<input id="ns_site" placeholder="e.g. Richards Bay, Store 017"></label><label>Address<input id="ns_addr" placeholder="Street, town"></label><label>Contact<input id="ns_contact" placeholder="Name and number"></label>
+      <div class="row"><button class="btn" type="button" id="addStoreCancel">Cancel</button><button class="btn primary" type="submit" id="addStoreSave">Save store</button></div></form>`:canWrite?`<div class="actions"><button class="btn primary" id="addStore" type="button">${ic("plus")}Add a store</button></div>`:""}
+    ${g.stores.map(c=>{const j=custJobs(c).length,n=(c.machines||[]).length;return `<button type="button" class="card cust" data-cust="${esc(c.id)}"><span class="t">${esc(c.site||"Main")}</span><span class="jn">${j} job card${j===1?"":"s"}</span><span class="s">${esc(c.address||"")}</span><span class="m">${usesMachines()?`<span>${n} machine${n===1?"":"s"}</span>`:""}${c.contact?`<span>${ic("person")}${esc(c.contact)}</span>`:""}</span></button>`}).join("")}</div>`;
+}
+async function saveStore(name,site,addr,contact){
+  name=name.trim();site=site.trim();if(!name){toast("Type the customer name");return false}
+  const id=custId(name,site);if(S.customers.find(c=>c.id===id)){toast("That store is already there");return false}
+  const same=S.customers.find(c=>slug(c.name)===slug(name));if(same)name=same.name; // keep one spelling per customer
+  await db.doc("customers/"+id).set({name,site,address:addr.trim(),contact:contact.trim(),machines:[],createdAt:Date.now(),updatedAt:Date.now()});return slug(name)
 }
 function customerView(){
   const c=S.customers.find(x=>x.id===S.custId);
   if(!c)return `<div class="empty"><p>This customer was removed.</p><button class="btn" data-go="cust" type="button">Back to customers</button></div>`;
-  const jobs=custJobs(c),ms=c.machines||[];
+  const jobs=custJobs(c),ms=c.machines||[],many=S.customers.filter(x=>slug(x.name)===slug(c.name)).length>1;
   return `<div class="stack detail">
-    <div class="jobhead"><div class="top"><button class="btn icon-btn back" data-go="cust" type="button">${ic("back")}Customers</button></div>
-      <h2>${esc(c.name)}</h2>${c.site?`<span class="site">${esc(c.site)}</span>`:""}${c.contact?`<span class="jn">${esc(c.contact)}</span>`:""}</div>
+    <div class="jobhead"><div class="top"><button class="btn icon-btn back" ${many?`data-custg="${esc(slug(c.name))}"`:`data-go="cust"`} type="button">${ic("back")}${many?esc(c.name):"Customers"}</button></div>
+      <h2>${esc(c.name)}</h2>${c.site?`<span class="site">${esc(c.site)}</span>`:""}${c.address?`<span class="jn">${esc(c.address)}</span>`:""}${c.contact?`<span class="jn">${esc(c.contact)}</span>`:""}</div>
     ${canWrite?`<div class="actions"><button class="btn primary" id="newHere" type="button">New job card here</button></div>`:""}
     <div class="section stack" ${usesMachines()?"":"hidden"}><div class="block"><h3>Machines at this site</h3></div>
       ${ms.length?ms.map((m,i)=>`<div class="mach"><div class="pd"><b>${esc(m.equipment||"Machine")}</b><span>${esc([m.model,m.serial&&("S/N "+m.serial)].filter(Boolean).join(", ")||"No model or serial yet")}</span>${m.lastDate?`<span>Last job ${fmtDate(m.lastDate)}${m.lastJob?", "+esc(m.lastJob):""}</span>`:""}</div>
@@ -1498,9 +1530,9 @@ const TPL={
     sign:{legend:"Sign off",name:"Signed off by",hint:"Sign here with a finger"}},
   "zsp-job":{name:"Job card",title:"JOB CARD",jobLabel:"JB",sections:[
     {legend:"Job",fields:[{k:"jobNo",l:"JB no."},{k:"date",l:"Date",t:"date"}]},
-    {legend:"Call",fields:[{k:"customer",l:"Store",t:"cust",half:1},{k:"x.town",l:"Town",half:1},{k:"x.calledBy",l:"Call placed by",half:1},{k:"x.position",l:"Position",half:1},{k:"x.callTime",l:"Time",t:"time",half:1},{k:"x.receivedBy",l:"Call received by",half:1},
+    {legend:"Call",fields:[{k:"customer",l:"Customer",t:"cust",half:1},{k:"site",l:"Store",t:"store",half:1},{k:"x.town",l:"Town"},{k:"x.calledBy",l:"Call placed by",half:1},{k:"x.position",l:"Position",half:1},{k:"x.callTime",l:"Time",t:"time",half:1},{k:"x.receivedBy",l:"Call received by",half:1},
       {k:"x.prio",l:"Priority",t:"choice",opts:[["urgent","Urgent"],["standard","Standard"],["planned","Planned"]]},{k:"x.instruction",l:"Instruction from person that logged the call",t:"area"}]},
-    {legend:"Site and travel",fields:[{k:"site",l:"Location",half:1},{k:"x.vehicle",l:"Vehicle registration",half:1},{k:"x.startKm",l:"Start km",half:1},{k:"x.endKm",l:"End km",half:1},{k:"x.startTime",l:"Start time",t:"time",half:1},{k:"x.endTime",l:"End time",t:"time",half:1}]},
+    {legend:"Site and travel",fields:[{k:"x.location",l:"Location",half:1},{k:"x.vehicle",l:"Vehicle registration",half:1},{k:"x.startKm",l:"Start km",half:1},{k:"x.endKm",l:"End km",half:1},{k:"x.startTime",l:"Start time",t:"time",half:1},{k:"x.endTime",l:"End time",t:"time",half:1}]},
     {legend:"On site",fields:[{k:"x.responsible",l:"Person responsible",half:1},{k:"x.siteDate",l:"Date",t:"date",half:1},{k:"timeIn",l:"Time in",t:"time",half:1},{k:"timeOut",l:"Time out",t:"time",half:1}]},
     {legend:"Equipment",lines:{k:"x.equip",cols:[["equip","Equipment"],["model","Model"],["serial","Serial"]],rows:2}},
     {legend:"Findings",fields:[{k:"x.findings",l:"Findings",t:"area"}]},
@@ -1530,6 +1562,7 @@ function tplFormView(){
   const fld=x=>{const v=tplGet(f,x.k)??"",id=tplId(x.k);
     if(x.t==="area")return `<label>${esc(x.l)}<textarea id="${id}">${esc(v)}</textarea></label>`;
     if(x.t==="choice")return `<div class="stack" style="gap:6px"><span class="lbl">${esc(x.l)}</span><div class="chips wrap">${x.opts.map(([k,l])=>`<button type="button" class="chip" data-xchoice="${esc(x.k)}|${k}" aria-pressed="${v===k}">${esc(l)}</button>`).join("")}</div></div>`;
+    if(x.t==="store"){const cu=slug(tplGet(f,"customer")||"");return `<label>${esc(x.l)}<input id="${id}" list="storeList" autocomplete="off" value="${esc(v)}"><datalist id="storeList">${[...new Set(S.customers.filter(c=>!cu||slug(c.name)===cu).map(c=>c.site).filter(Boolean))].map(n=>`<option value="${esc(n)}">`).join("")}</datalist></label>`}
     if(x.t==="cust")return `<label>${esc(x.l)}<input id="${id}" list="custList" autocomplete="off" value="${esc(v)}"><datalist id="custList">${[...new Set(S.customers.map(c=>c.name))].map(n=>`<option value="${esc(n)}">`).join("")}</datalist></label>`;
     const ty={date:"date",time:"time",tel:"tel",email:"email"}[x.t]||"text";
     return `<label>${esc(x.l)}<input id="${id}" type="${ty}" value="${esc(v)}"${x.k==="site"?` list="siteList" autocomplete="off"`:""}>${x.k==="site"?`<datalist id="siteList"></datalist>`:""}</label>`};
@@ -1959,7 +1992,8 @@ window.onBack=()=>{
   if(S.view==="invview"||S.view==="quoview"){S.view="inv";render();return true}
   if(S.view==="dev"){if(S.bb){S.bb=null;render();return true}if(S.coForm){S.coForm=null;render();return true}return false}
   if(S.view==="van"&&S.partForm){S.partForm=null;render();return true}
-  if(S.view==="customer"){S.view="cust";render();return true}
+  if(S.view==="customer"){const c=S.customers.find(x=>x.id===S.custId);if(c&&S.customers.filter(x=>slug(x.name)===slug(c.name)).length>1){S.custGroup=slug(c.name);S.view="custgroup"}else S.view="cust";render();return true}
+  if(S.view==="custgroup"){S.view="cust";render();return true}
   if(S.view==="team"&&S.teamForm){S.teamForm=null;render();return true}
   if(S.view==="login"){if(S.loginMode){S.loginMode=null;render();return true}return false}
   if(S.view!=="list"&&S.view!=="wait"){S.view=isDev?"dev":"list";render();return true}
@@ -2230,7 +2264,7 @@ function watchLogin(){
 let profile=null,isAdmin=false;const unsubs=[];
 const normUser=v=>String(v||"").trim().toLowerCase().replace(/[^a-z0-9._-]/g,"");
 const errMsg=(err,fallback)=>err?.offline?"Can't reach the server. Check the connection and try again":(err?.msg||fallback);
-function softRender(){if(!["form","settings","login","wait","invform"].includes(S.view)&&!(S.view==="team"&&S.teamForm)&&!(S.view==="van"&&S.partForm)&&!(S.view==="dev"&&S.coForm)&&!(S.view==="dev"&&S.devTab==="bill"&&(S.billSet||document.activeElement?.closest?.("#devBill input"))))render()}
+function softRender(){if(!["form","settings","login","wait","invform"].includes(S.view)&&!(S.view==="team"&&S.teamForm)&&!(S.view==="van"&&S.partForm)&&!((S.view==="cust"&&S.addCust)||(S.view==="custgroup"&&S.addStore))&&!(S.view==="dev"&&S.coForm)&&!(S.view==="dev"&&S.devTab==="bill"&&(S.billSet||document.activeElement?.closest?.("#devBill input"))))render()}
 
 function loginView(){
   const useSrv=!SY.sameOrigin&&(S.useServer??!!SY.url);
