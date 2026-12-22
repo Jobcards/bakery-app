@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Microsoft Store package for Workforce (the company server + app window).
-     The three identity values come from Partner Center > the app > Product identity, and are filled in by GitHub Actions. -->
+     Identity from Partner Center > Workforce Job Cards (Store ID 9N3PCXZFVR98) > Product identity. -->
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap uap10 desktop rescap">
-  <Identity Name="__NAME__" Publisher="__PUBLISHER__" Version="1.0.__BUILD__.0" ProcessorArchitecture="x64" />
+  <Identity Name="Techbay.WorkforceJobCards" Publisher="CN=195EBA89-AE9A-4A9E-BBF0-5785353E7B0E" Version="1.0.__BUILD__.0" ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>Workforce</DisplayName>
-    <PublisherDisplayName>__PUBLISHER_NAME__</PublisherDisplayName>
+    <DisplayName>Workforce Job Cards</DisplayName>
+    <PublisherDisplayName>Techbay</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <Description>Job cards for field technicians and their office: the company's own server, backups and the office app.</Description>
   </Properties>
@@ -20,7 +20,7 @@
   <Resources><Resource Language="en-us" /></Resources>
   <Applications>
     <Application Id="Workforce" Executable="JobCardsServer.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--open">
-      <uap:VisualElements DisplayName="Workforce" Description="Workforce job cards" BackgroundColor="transparent"
+      <uap:VisualElements DisplayName="Workforce Job Cards" Description="Workforce job cards" BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" Square310x310Logo="Assets\Square310x310Logo.png" />
       </uap:VisualElements>
