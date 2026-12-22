@@ -34,6 +34,15 @@ That company's own signed-in staff, as their admin allows. The developer (Techba
 
 Records stay until the company deletes them, or until the company asks us to close its account. A company admin can delete job cards, customers and staff in the app. To ask about or delete your information, contact us.
 
+## Delete your account
+
+To have your login and the information linked to it deleted:
+
+1. Ask your company admin to remove you under **Staff** in the app, or
+2. Email freddieschallies@gmail.com with the subject "Delete my Workforce account", giving your company name and username.
+
+We delete the login and personal details within 30 days. Job cards you worked on belong to your company, so the company may keep those as its business records, with your name removed if you ask. To close a whole company account and delete all its records, the company owner can email the same address.
+
 ## Children
 
 The app is a work tool for businesses and is not meant for children.
