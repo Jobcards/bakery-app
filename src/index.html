@@ -2625,7 +2625,11 @@ function trSection(){ // Settings: the translator on this phone
 let ONPC=null;
 async function pcCall(path,o){const r=await fetch(path,o);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Error");return j}
 async function pcDetect(){if(window.Native?.isNative()||!/^https?:$/.test(location.protocol))return;try{const j=await pcCall("/admin/api/status");if(j.server){ONPC=j;setTab(S.view);
-  document.title="Workforce";const l=document.createElement("link");l.rel="icon";l.href="workforce-icon.png";document.head.appendChild(l)}}catch(_){}}
+  document.title="Workforce";const l=document.createElement("link");l.rel="icon";l.href="workforce-icon.png";document.head.appendChild(l);pcWatchUpdates(j.version)}}catch(_){}}
+/* on the PC: when the server has taken a newer version, load it (at a quiet moment, never mid-form) */
+function pcWatchUpdates(loaded){let want=null;const chk=async()=>{try{const j=await pcCall("/admin/api/status");if(j.version&&j.version!==loaded)want=j.version}catch(_){}
+    if(want&&isIdle()&&!pendingCount()){location.reload()}else if(want&&!document.getElementById("pcNewVer")){updBar(`<div class="updbar" id="pcNewVer"><span>Workforce ${esc(want)} is ready.</span><button class="btn icon-btn" type="button" onclick="location.reload()">Load it now</button></div>`)}};
+  setInterval(chk,120000);window.addEventListener("focus",()=>setTimeout(chk,500))}
 async function pcStatus(){try{ONPC=await pcCall("/admin/api/status");if(S.view==="server")render()}catch(_){}}
 async function pcJoin(){ // signed in as company admin on the server's PC: join it, no code
   if(!ONPC||!isAdmin||isDev||!CLUB||!hasNT())return;
