@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      play:
+        description: "Also send this build to Google Play (closed test)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -106,6 +111,29 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/publish-update.mjs
+
+  play:
+    # Sends Workforce to Google Play's closed test by itself. Runs when the commit message has [play],
+    # or when the build is started by hand with "send to Google Play" ticked. Needs the PLAY_SERVICE_ACCOUNT secret.
+    needs: apk
+    if: contains(github.event.head_commit.message, '[play]') || inputs.play
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+      - name: Check the Google Play key is set
+        env:
+          KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+        run: test -n "$KEY" || { echo "::error::PLAY_SERVICE_ACCOUNT secret is missing"; exit 1; }
+      - uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+          packageName: com.bakerytech.jobcards
+          releaseFiles: Workforce-play.aab
+          track: alpha
+          status: completed
+          releaseName: "1.0.${{ github.run_number }}"
 
   server-windows:
     # One-click Windows installer for the company server (no Node.js needed on the PC)
