@@ -130,6 +130,32 @@ async def main():
       const d=draftInvoice({...c,km:'10',partsUsed:[{partId:'',partNo:'EL-1',desc:'Element',qty:1,price:450,cost:300}]});return d.lines.map(l=>[l.desc.split(' ')[0],l.price])}""")
     ok("their invoice uses them: call-out 200, labour 500/h, travel 5/km, part at cost 300 + 60% = 480",lines[0]==["Call-out",200] and lines[1][1]==500 and lines[2][1]==5 and lines[3][1]==480,str(lines))
     ok("other customers keep the company rates",await admin.evaluate("draftInvoice(S.cards.find(x=>x.customer==='Bakery A')).lines[0].price")==350)
+    # comments: internal stays in the office, the client's goes on what the client gets
+    await admin.click("#tabList"); await admin.click(".card:has-text('Bakery B')"); await admin.wait_for_selector("#nt_text",timeout=10000)
+    await admin.fill("#nt_text","Charge them more next time"); await admin.click("#noteAdd"); await admin.wait_for_selector(".note:has-text('Internal'):has-text('Charge them more')",timeout=10000)
+    await admin.fill("#nt_text","Please book a service in March"); await admin.click("[data-notepub='1']"); ok("typed comment stays when choosing who sees it",await admin.input_value("#nt_text")=="Please book a service in March")
+    await admin.click("#noteAdd"); await admin.wait_for_selector(".note:has-text('Client sees this'):has-text('service in March')",timeout=10000); await shot(admin,"n1_notes.png")
+    txt=await admin.evaluate("jobText(S.cards.find(c=>c.customer==='Bakery B'))"); ok("WhatsApp text: client comment in, internal comment out","service in March" in txt and "Charge them" not in txt,txt)
+    async with admin.expect_download() as dl: await admin.click("#pdfOne")
+    d=await dl.value; await d.save_as("/tmp/note.pdf"); txt=subprocess.run(["pdftotext","-layout","/tmp/note.pdf","-"],capture_output=True,text=True).stdout
+    ok("PDF: client comment in, internal comment out","service in March" in txt and "Charge them" not in txt,txt[:900])
+    await synced(admin); await sipho.wait_for_function("Object.values(S.cardNotes).some(n=>n.list.some(x=>x.text.includes('service in March')))",timeout=30000); await sipho.wait_for_timeout(2500)
+    ok("the technician gets the client comment, never the internal one",await sipho.evaluate("!JSON.stringify([S.cardNotes,S.officeNotes]).includes('Charge them')&&db.collection&&Object.keys(S.officeNotes).length===0"))
+    # categories
+    await admin.select_option("#cardStatus","hold"); await admin.wait_for_selector(".jobhead .pill:has-text('On hold')",timeout=10000); await admin.click("[data-go=list]")
+    await admin.click("[data-filter=hold]"); ok("job cards by category: On hold",await admin.locator(".card").count()==1 and await admin.locator("[data-filter=hold] .cnt").inner_text()=="1")
+    await admin.click("[data-filter=all]"); await admin.click(".card:has-text('Bakery B')"); await admin.select_option("#cardStatus","done"); await admin.wait_for_selector(".jobhead .pill:has-text('Done')",timeout=10000)
+    await admin.click("#tabInv"); await admin.click("[data-billtab=quo]"); await admin.click(".card[data-quo]"); await admin.select_option("#billStatus","submitted"); await admin.wait_for_selector(".jobhead .pill:has-text('Quote submitted')",timeout=10000)
+    await admin.click("[data-go=inv]"); await admin.click("[data-quof=submitted]"); ok("quotes by category: Quote submitted",await admin.locator(".card[data-quo]").count()==1); await shot(admin,"n2_quotes.png")
+    await admin.click("[data-quof=hold]"); ok("an empty category says so",await admin.locator("text=None in this category").count()==1); await admin.click("[data-quof=all]")
+    await admin.click(".card[data-quo]"); await admin.select_option("#billStatus","accepted"); await admin.wait_for_selector(".jobhead .pill:has-text('Accepted')",timeout=10000)
+    await admin.click("[data-go=inv]"); await admin.click("[data-billtab=inv]"); await admin.click("[data-invf=paid]"); ok("invoices by category: Done (paid)",await admin.locator(".card[data-inv]").count()==1); await admin.click("[data-invf=all]")
+    # technician profile and hours
+    await admin.click("#tabTeam"); await admin.click(".member:has-text('Sipho') [data-prof]"); await admin.click("#profEdit"); await admin.fill("#pr_phone","082 555 0101"); await admin.fill("#pr_title","Senior technician")
+    await admin.set_input_files("#profPic",os.path.join(HERE,"photo.jpg")); await admin.wait_for_selector("img.avatar.big",timeout=15000); ok("picking a picture keeps what was typed",await admin.input_value("#pr_phone")=="082 555 0101")
+    await admin.click("#profSave"); await admin.wait_for_selector("text=Senior technician",timeout=10000); await admin.click("[data-profrange=all]"); await admin.wait_for_timeout(2700); await shot(admin,"n3_profile.png")
+    want=await admin.evaluate("(()=>{const id=S.profId;return Math.round(S.cards.filter(c=>c.techId===id).reduce((a,c)=>a+(hours(c.timeIn,c.timeOut)||0),0)*10)/10})()"); got=await admin.inner_text("#profTotal"); ok("the profile adds up the technician's hours",float(got)==want and want>=5,f"{got} {want}")
+    ok("staff details stay on the admin's devices",await sipho.evaluate("Object.keys(S.staff).length===0")); await admin.click("[data-go=team]"); ok("the team list shows the picture",await admin.locator(".member img.avatar").count()==1)
     await sipho.wait_for_timeout(1500); ok("technicians don't get the Invoices tab",await sipho.eval_on_selector("#tabInv","e=>e.hidden"))
     # a second company sees nothing of the first
     cctx,cbs=await page(b); await login(cbs,"cbsadmin","cbs-1234"); await cbs.wait_for_selector("#tabTeam:not([hidden])",timeout=30000); await cbs.wait_for_function("document.querySelector('#coName').textContent==='Coastal Bakery Services'",timeout=20000); await synced(cbs); await cbs.wait_for_timeout(1500)

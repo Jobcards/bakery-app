@@ -38,6 +38,7 @@ window.I18N = {
       "Fetching the team's cards.": "A buscar as fichas da equipa.", "New job card": "Nova ficha", "New job card here": "Nova ficha aqui", "New job": "Novo trabalho",
       "to log the first job.": "para registar o primeiro trabalho.", "Tap": "Toque em",
       "Each card holds the site, machine, fault, work done, parts and photos.": "Cada ficha tem o local, a máquina, a avaria, o trabalho feito, as peças e as fotos.",
+      "Done": "Concluída", "Waiting": "À espera", "On hold": "Suspensa", "Quote submitted": "Orçamento enviado", "Comments": "Comentários", "Client sees this": "O cliente vê isto", "Internal": "Interno",
       "Open": "Aberta", "Completed": "Concluída", "Follow-up needed": "Precisa de seguimento", "Awaiting parts": "À espera de peças", "Quoted": "Orçamentada",
       // job card form
       "Edit job card": "Editar ficha", "Save job card": "Guardar ficha", "Job card saved": "Ficha guardada", "Job no.": "Nº da ficha", "Date": "Data",

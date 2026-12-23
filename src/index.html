@@ -96,7 +96,12 @@ main{padding-block:16px calc(var(--bar-h) + 110px + env(safe-area-inset-bottom,0
 .day span{font-weight:500}
 .card{position:relative;background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--open);border-radius:var(--r);padding:12px 14px 12px 14px;display:grid;grid-template-columns:1fr auto;gap:2px 12px;cursor:pointer;text-align:left;width:100%}
 .card:active{background:#F7F9FC}
-.card.st-done{border-left-color:var(--ok)}.card.st-follow{border-left-color:#E0A21B}.card.st-parts{border-left-color:var(--wait)}
+.card.st-done{border-left-color:var(--ok)}.card.st-follow{border-left-color:#E0A21B}.card.st-parts,.card.st-waiting{border-left-color:var(--wait)}.card.st-quoted{border-left-color:#E0A21B}
+.chip .cnt{opacity:.65;font-weight:500;margin-left:3px}
+.avatar{width:52px;height:52px;border-radius:50%;object-fit:cover;background:var(--bg);flex:none;display:inline-flex;align-items:center;justify-content:center;font-weight:700;color:var(--muted)}
+.avatar.big{width:96px;height:96px;font-size:1.6rem}
+.note{border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.note p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .card .t{font-weight:700;font-size:1.05rem;min-width:0;overflow-wrap:anywhere;line-height:1.25}
 .card .s{grid-column:1;color:var(--muted);font-size:.9rem}
 .card .jn{grid-column:2;grid-row:1;font-size:.82rem;font-weight:600;color:var(--muted);text-align:right;white-space:nowrap}
@@ -330,9 +335,11 @@ const flavorFor=co=>co&&co.showMac===true?"macadams":"general";
 const PC_LINK="https://github.com/jobcards/bakery-app/releases/latest/download/JobCardsServerSetup.exe";
 const appLinkText=co=>`Install the ${flavorFor(co)==="general"?"Job Cards":"Workforce"} app for ${co.name||"your company"}.\n\nON AN ANDROID PHONE:\n${APK_LINK[flavorFor(co)]}\n1. Open the link in Chrome (in WhatsApp: tap the 3 dots, then Open in Chrome).\n2. Tap Download, then open the downloaded file.\n3. If the phone says it can't install unknown apps, tap Settings, switch on Allow from this source, then go back.\n4. Tap Install. If Play Protect warns you, tap More details, then Install anyway.\n\nON A WINDOWS PC (office):\n${PC_LINK}\n1. Download and open the file.\n2. If Windows says it protected your PC, click More info, then Run anyway.\n3. Click Install. Workforce opens by itself and gets a Workforce icon on the desktop.\n\nThen sign in with the username and password your admin gives you. iPhones are not supported.`;
 const coTitle=()=>signedOut()?(window.APP_FLAVOR==="macadams"?"Workforce":"Job Cards"):isDev?"Developer":(S.company.name||"Job cards");
-const STATUSES={open:{label:"Open",cls:"s-open"},done:{label:"Completed",cls:"s-done"},follow:{label:"Follow-up needed",cls:"s-follow"},parts:{label:"Awaiting parts",cls:"s-parts"}};
+const STATUSES={open:{label:"Open",cls:"s-open"},waiting:{label:"Waiting",cls:"s-parts"},parts:{label:"Awaiting parts",cls:"s-parts"},hold:{label:"On hold",cls:"s-open"},quoted:{label:"Quote submitted",cls:"s-follow"},follow:{label:"Follow-up needed",cls:"s-follow"},done:{label:"Done",cls:"s-done"}};
+/* filter buttons with how many there are of each */
+const catChips=(attr,cur,cats,count)=>`<div class="chips">${cats.map(([k,l])=>`<button type="button" class="chip" data-${attr}="${k}" aria-pressed="${cur===k}">${l} <span class="cnt">${count(k)}</span></button>`).join("")}</div>`;
 const EQUIP=["Rack oven","Deck oven","Convection oven","Combi oven (iCombi)","Pizza oven","Prover","Dough mixer","Confectionery mixer","Kneader","Moulder","Divider / rounder","Bread slicer","Cake slicer","Pastry sheeter","Doughnut fryer","Fryer","Biscuit machine","Water meter / chiller","Chicken griller","Griddle","Fridge","Freezer","Blast chiller","Counter / merchandiser","Slicer","Food waste disposer","Ice machine","Dishwasher"];
-const S={view:"list",invoices:[],quotes:[],invKind:"inv",billTab:"quo",invCfg:null,companies:[],customers:[],custQ:"",custId:null,cards:[],loaded:false,error:null,filter:"all",q:"",detailId:null,form:null,confirmDel:false,company:{name:MACADAMS.name,footer:MACADAMS.footer,logoId:"",logoUrl:"",brandLogos:[]},logoDraft:null,brandDraft:null,vans:{},vanTech:null,vanQ:"",partForm:null,techs:[],names:{},
+const S={view:"list",cardNotes:{},officeNotes:{},staff:{},quoF:"all",invF:"all",profRange:"month",invoices:[],quotes:[],invKind:"inv",billTab:"quo",invCfg:null,companies:[],customers:[],custQ:"",custId:null,cards:[],loaded:false,error:null,filter:"all",q:"",detailId:null,form:null,confirmDel:false,company:{name:MACADAMS.name,footer:MACADAMS.footer,logoId:"",logoUrl:"",brandLogos:[]},logoDraft:null,brandDraft:null,vans:{},vanTech:null,vanQ:"",partForm:null,techs:[],names:{},
   rep:{from:"",to:"",tech:"all"}};
 let db=null,assets=null,meId=null,canWrite=true;
 const $=s=>document.querySelector(s);
@@ -352,9 +359,9 @@ function newJobNo(){const b=myBlock();let last=+LS("lastNo:"+meId)||0;
 /* ---------- rendering ---------- */
 const ICONS={machine:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M8 13h8v4H8z"/>',person:'<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-3.5 4-5 7-5s6 1.5 7 5"/>',camera:'<path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',doc:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>',share:'<path d="M4 13v7h16v-7M12 15V3M7 8l5-5 5 5"/>',edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',back:'<path d="M15 5l-7 7 7 7"/>',plus:'<path d="M12 5v14M5 12h14"/>',print:'<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>'};
 const ic=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
-const TITLES={list:"Job cards",detail:"Job card",van:"Van stock",reports:"Reports",settings:"Settings",who:"Welcome",login:"Sign in",wait:"Job cards",team:"Technicians",server:"Server",cust:"Customers",customer:"Customer",inv:"Invoices",invform:"Invoice",invview:"Invoice",quoview:"Quote",dev:"Companies"};
+const TITLES={list:"Job cards",detail:"Job card",van:"Van stock",reports:"Reports",settings:"Settings",who:"Welcome",login:"Sign in",wait:"Job cards",team:"Technicians",techprof:"Technician",server:"Server",cust:"Customers",customer:"Customer",inv:"Invoices",invform:"Invoice",invview:"Invoice",quoview:"Quote",dev:"Companies"};
 function dayLabel(d){if(!d)return "No date";if(d===today())return "Today";const y=new Date();y.setDate(y.getDate()-1);if(d===y.toLocaleDateString("en-CA"))return "Yesterday";return new Date(d+"T00:00").toLocaleDateString("en-ZA",{weekday:"short",day:"numeric",month:"short"})}
-function setTab(v){{const tv=$("#tabVan");if(tv&&tv.lastChild&&tv.lastChild.nodeType===3){const want=isAdmin?"Inventory":"Van stock";if(tv.lastChild.nodeValue!==want)tv.lastChild.nodeValue=want}}$("#tabList").setAttribute("aria-selected",v==="list"||v==="detail"||v==="form");$("#tabVan").setAttribute("aria-selected",v==="van");$("#tabCust").setAttribute("aria-selected",v==="cust"||v==="customer"||v==="custgroup");$("#tabReports").setAttribute("aria-selected",v==="reports");$("#tabTeam").setAttribute("aria-selected",v==="team");$("#tabInv").setAttribute("aria-selected",["inv","invform","invview","quoview"].includes(v));$("#tabInv").hidden=!billOn();$("#tabInvLbl").textContent=billLabel();
+function setTab(v){{const tv=$("#tabVan");if(tv&&tv.lastChild&&tv.lastChild.nodeType===3){const want=isAdmin?"Inventory":"Van stock";if(tv.lastChild.nodeValue!==want)tv.lastChild.nodeValue=want}}$("#tabList").setAttribute("aria-selected",v==="list"||v==="detail"||v==="form");$("#tabVan").setAttribute("aria-selected",v==="van");$("#tabCust").setAttribute("aria-selected",v==="cust"||v==="customer"||v==="custgroup");$("#tabReports").setAttribute("aria-selected",v==="reports");$("#tabTeam").setAttribute("aria-selected",v==="team"||v==="techprof");$("#tabInv").setAttribute("aria-selected",["inv","invform","invview","quoview"].includes(v));$("#tabInv").hidden=!billOn();$("#tabInvLbl").textContent=billLabel();
   const bare=["login","who","wait"].includes(v);document.querySelector(".tabbar").hidden=bare||isDev;$("#settingsBtn").hidden=bare;$("#tabTeam").hidden=!isAdmin;$("#tabServer").hidden=!(isAdmin&&!isDev&&ONPC);$("#tabServer").setAttribute("aria-selected",v==="server")}
 function render(){
   setTab(S.view);
@@ -371,6 +378,7 @@ function render(){
   else if(S.view==="tplpick")app.innerHTML=tplPickView();
   else if(S.view==="login")app.innerHTML=loginView();
   else if(S.view==="team")app.innerHTML=teamView();
+  else if(S.view==="techprof")app.innerHTML=techProfView();
   else if(S.view==="server")app.innerHTML=serverView();
   else if(S.view==="cust")app.innerHTML=custListView();
   else if(S.view==="customer")app.innerHTML=customerView();
@@ -389,11 +397,11 @@ function zoomImg(id){if(!id)return;document.getElementById("zoomBox")?.remove();
 function imgSrc(id){const u=blobSrc(id);return u?`src="${esc(u)}"`:`data-blob="${esc(id||"")}"`}
 function filtered(){
   const q=S.q.trim().toLowerCase();
-  return S.cards.filter(c=>(S.filter==="all"||c.status===S.filter)&&(!q||[c.jobNo,c.customer,c.site,c.equipment,c.model,c.serial,c.fault,techName(c.techId)].join(" ").toLowerCase().includes(q)));
+  return S.cards.filter(c=>(S.filter==="all"||(c.status||"open")===S.filter)&&(!q||[c.jobNo,c.customer,c.site,c.equipment,c.model,c.serial,c.fault,techName(c.techId)].join(" ").toLowerCase().includes(q)));
 }
 function listView(){
   const banner=S.error?`<div class="banner">${esc(S.error)}</div>`:"";
-  const chips=[["all","All"],...Object.entries(STATUSES).map(([k,v])=>[k,v.label])].map(([k,l])=>`<button type="button" class="chip" data-filter="${k}" aria-pressed="${S.filter===k}">${l}</button>`).join("");
+  const chips=catChips("filter",S.filter,[["all","All"],...Object.entries(STATUSES).map(([k,v])=>[k,v.label])],k=>k==="all"?S.cards.length:S.cards.filter(c=>(c.status||"open")===k).length);
   let body;
   if(!S.loaded&&!S.error)body=`<div class="empty"><h2>Loading job cards…</h2><p>Fetching the team's cards.</p></div>`;
   else if(!S.cards.length)body=`<div class="empty"><h2>No job cards yet</h2><p>Each card holds the site, machine, fault, work done, parts and photos.<br>Tap <b>New job card</b> to log the first job.</p></div>`;
@@ -406,7 +414,7 @@ function listView(){
       <span class="m">${c.equipment?`<span>${ic("machine")}${esc(c.equipment)}</span>`:""}<span>${ic("person")}${esc(techName(c.techId))}</span>${c.photos?.length?`<span>${ic("camera")}${c.photos.length}</span>`:""}</span>
       ${c.photos?.length?`<span class="thumbs-mini">${c.photos.slice(0,4).map(p=>`<img ${imgSrc(p.id)} alt="">`).join("")}</span>`:""}
     </button>`).join("")).join("")}}
-  return `<div class="stack">${banner}<div class="row"><input class="search" id="q" type="search" placeholder="Search job no, customer, serial…" value="${esc(S.q)}" aria-label="Search job cards"></div><div class="chips">${chips}</div>${body}</div>`;
+  return `<div class="stack">${banner}<div class="row"><input class="search" id="q" type="search" placeholder="Search job no, customer, serial…" value="${esc(S.q)}" aria-label="Search job cards"></div>${chips}${body}</div>`;
 }
 function detailView(){
   const c0=S.cards.find(x=>x.id===S.detailId);
@@ -425,6 +433,7 @@ function detailView(){
       <h2>${esc(c.customer||"No customer")}</h2>${c.site?`<span class="site">${esc(c.site)}</span>`:""}
     </div>
     <div class="actions"><button class="btn primary" id="pdfOne" type="button">${ic("share")}Send PDF</button>${!window.Native?.isNative()||window.Native.canPrint?.()?`<button class="btn" id="printOne" type="button">${ic("print")}Print</button>`:""}<button class="btn" id="copyOne" type="button">${ic("share")}WhatsApp text</button>${canWrite?`<button class="btn" id="editOne" type="button">${ic("edit")}Edit</button>`:""}${quoOn()?(quoFor(c.id)?`<button class="btn" type="button" data-quo="${esc(quoFor(c.id).id)}">${ic("doc")}Quote ${esc(quoFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newquo="${esc(c.id)}">${ic("doc")}Create quote</button>`):""}${invOn()&&c.status==="done"?(invFor(c.id)?`<button class="btn" type="button" data-inv="${esc(invFor(c.id).id)}">${ic("doc")}Invoice ${esc(invFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newinv="${esc(c.id)}">${ic("doc")}Create invoice</button>`):""}</div>
+    ${canWrite?`<div class="section"><label>Status<select id="cardStatus">${Object.entries(STATUSES).map(([k,v])=>`<option value="${k}" ${(c.status||"open")===k?"selected":""}>${v.label}</option>`).join("")}</select></label></div>`:""}
     <div class="section"><dl class="kv">
       <dt>Date</dt><dd>${fmtDate(c.date)}</dd>
       ${c.jobType?`<dt>Type of job</dt><dd>${esc(labelsOf(c.jobType,JOBTYPES).join(", "))}</dd>`:""}
@@ -443,8 +452,41 @@ function detailView(){
     <div class="section stack">${trNote}${blk("Fault reported",c.fault)}${blk("Work done",c.work)}${c.partsUsed?.length?`<div class="block"><h3>Parts from van</h3><p>${c.partsUsed.map(u=>`${u.qty} × ${esc(u.partNo)} ${esc(u.desc)}`).join("\n")}</p></div>`:""}${blk("Other parts",c.parts)}${blk("Parts needed",c.partsNeeded)}${c.loans?.length?`<div class="block"><h3>Loan machine left with the customer</h3><p>${c.loans.map(l=>esc(loanLabel(l))).join("\n")}</p></div>`:""}${c.loanBack?.length?`<div class="block"><h3>Loan machine collected</h3><p>${c.loanBack.map(l=>esc(loanLabel(l))).join("\n")}</p></div>`:""}${blk("Follow-up / notes",c.notes)}${!(c.fault||c.work||c.parts||c.notes||c.partsUsed?.length)?`<p class="hint">No details written yet.</p>`:""}</div>
     ${c.photos?.length?`<div class="section"><div class="block"><h3>Photos</h3></div><div class="gallery">${c.photos.map(p=>`<figure><img ${imgSrc(p.id)} alt="${esc(p.caption||"Job photo")}">${p.caption?`<figcaption>${esc(p.caption)}</figcaption>`:""}</figure>`).join("")}</div></div>`:""}
     ${c.signId||c.signName?`<div class="section stack"><div class="block"><h3>Customer sign-off</h3></div>${c.signId?`<div class="signbox"><img ${imgSrc(c.signId)} alt="Customer signature"></div>`:""}<p class="hint">${esc(c.signName||"")}${c.signedAt?`${c.signName?", ":""}signed ${new Date(c.signedAt).toLocaleDateString("en-GB")}`:""}</p></div>`:""}
+    ${notesSection(c0)}
     ${canWrite?(del||`<div><button class="btn danger" id="delAsk" type="button">Delete job card</button></div>`):""}
   </div>`;
+}
+/* ---------- the office's comments on a job card ----------
+   Kept apart from the job card itself, so a technician editing the card can't overwrite them.
+   cardnotes: the client sees them (PDF, print, WhatsApp text); they also go to that card's technician.
+   officenotes: internal, only on the admin's devices (see mine()), never on anything that goes out. */
+const clientNotes=c=>(S.cardNotes[c?.id]?.list||[]);
+const officeNotes=c=>isAdmin?(S.officeNotes[c?.id]?.list||[]):[];
+const clientNoteText=c=>clientNotes(c).map(n=>n.text).join("\n");
+function notesSection(c){
+  const all=[...clientNotes(c).map(n=>({...n,pub:true})),...officeNotes(c).map(n=>({...n,pub:false}))].sort((a,b)=>(a.at||0)-(b.at||0));
+  if(!isAdmin&&!all.length)return "";const pub=S.notePub===true;
+  return `<div class="section stack" id="notesBox"><div class="block"><h3>Comments</h3></div>
+    ${all.map(n=>`<div class="note"><div class="row" style="align-items:center;justify-content:space-between"><span class="pill ${n.pub?"s-done":"s-open"}">${n.pub?"Client sees this":"Internal"}</span>${isAdmin?`<button class="linkbtn" type="button" data-noterm="${n.pub?"c":"o"}:${esc(n.id)}">Remove</button>`:""}</div><p data-notr>${esc(n.text)}</p><span class="hint">${esc(n.by||"")}${n.at?", "+esc(new Date(n.at).toLocaleString("en-GB",{dateStyle:"short",timeStyle:"short"})):""}</span></div>`).join("")}
+    ${isAdmin?`<label>New comment<textarea id="nt_text" placeholder="Type a comment">${esc(S.noteDraft||"")}</textarea></label>
+    <div class="chips wrap"><button type="button" class="chip" data-notepub="0" aria-pressed="${!pub}">Internal</button><button type="button" class="chip" data-notepub="1" aria-pressed="${pub}">Client sees this</button></div>
+    <p class="hint">${pub?"Goes on the PDF, the print and the WhatsApp text. The technician sees it too.":"Only the office sees it. It never goes on the PDF, the print or the WhatsApp text."}</p>
+    <div><button class="btn primary" type="button" id="noteAdd">Add comment</button></div>`:""}</div>`;
+}
+async function addNote(){
+  const c=S.cards.find(x=>x.id===S.detailId),text=$("#nt_text").value.trim();if(!c||!isAdmin)return;if(!text){toast("Type a comment first");return}
+  const pub=S.notePub===true,col=pub?"cardnotes":"officenotes",cur=(pub?S.cardNotes:S.officeNotes)[c.id]?.list||[],b=$("#noteAdd");b.disabled=true;
+  try{await db.doc(col+"/"+c.id).set({techId:c.techId||"",list:[...cur,{id:newId(),text,by:S.myName||"",at:Date.now()}],updatedAt:Date.now()});S.noteDraft="";S.notePub=false;toast("Comment added");render()}
+  catch(_){toast("Couldn't save. Try again");b.disabled=false}
+}
+async function removeNote(ref){
+  const c=S.cards.find(x=>x.id===S.detailId);if(!c||!isAdmin)return;const pub=ref[0]==="c",id=ref.slice(2),cur=(pub?S.cardNotes:S.officeNotes)[c.id]?.list||[];
+  try{await db.doc((pub?"cardnotes/":"officenotes/")+c.id).set({techId:c.techId||"",list:cur.filter(n=>n.id!==id),updatedAt:Date.now()});toast("Comment removed")}catch(_){toast("Couldn't save. Try again")}
+}
+async function setCardStatus(id,status){
+  const c=S.cards.find(x=>x.id===id);if(!c||(c.status||"open")===status)return;
+  try{await db.doc("jobcards/"+id).update({status,updatedAt:Date.now()});bb("status",`${[c.jobNo,c.customer].filter(Boolean).join(" · ")}: ${(STATUSES[c.status]||STATUSES.open).label} → ${STATUSES[status].label}`,c.jobNo||"");toast("Status: "+STATUSES[status].label)}
+  catch(_){toast("Couldn't save. Try again");render()}
 }
 function formView(){
   const f=S.form;const opt=(v,l)=>`<option value="${v}" ${f.status===v?"selected":""}>${l}</option>`;
@@ -508,7 +550,7 @@ function reportsView(){
       <div class="grid2"><label>From<input id="r_from" type="date" value="${esc(r.from)}"></label><label>To<input id="r_to" type="date" value="${esc(r.to)}"></label></div>
       <label>Technician<select id="r_tech"><option value="all">All technicians</option>${techs.map(t=>`<option value="${esc(t)}" ${r.tech===t?"selected":""}>${esc(techName(t))}</option>`).join("")}</select></label>
     </fieldset></div>
-    <div class="stats hero"><div class="stat"><b>${rows.length}</b><span>Jobs</span></div><div class="stat"><b>${done}</b><span>Completed</span></div><div class="stat"><b>${Math.round(hrs*10)/10}</b><span>Hours on site</span></div></div>
+    <div class="stats hero"><div class="stat"><b>${rows.length}</b><span>Jobs</span></div><div class="stat"><b>${done}</b><span>Done</span></div><div class="stat"><b>${Math.round(hrs*10)/10}</b><span>Hours on site</span></div></div>
     <div class="row"><button class="btn primary" id="pdfSum" type="button" ${rows.length?"":"disabled"}>PDF summary</button><button class="btn" id="copySum" type="button" ${rows.length?"":"disabled"}>Copy for WhatsApp</button></div>
     ${rows.length?`<div class="table-wrap"><table><thead><tr><th>Date</th><th>Job no.</th><th>Customer</th>${usesMachines()?"<th>Machine</th>":""}<th>Tech</th><th>Status</th><th>Hrs</th></tr></thead><tbody>${rows.map(c=>`<tr><td>${fmtDate(c.date)}</td><td class="mono">${esc(c.jobNo)}</td><td>${esc(c.customer)}${c.site?` · ${esc(c.site)}`:""}</td>${usesMachines()?`<td>${esc(c.equipment)}</td>`:""}<td>${esc(techName(c.techId))}</td><td>${statusPill(c.status)}</td><td class="mono">${hours(c.timeIn,c.timeOut)??"–"}</td></tr>`).join("")}</tbody></table></div>`:`<div class="empty"><p>No job cards in this date range.</p></div>`}
   </div>`;
@@ -547,6 +589,17 @@ document.addEventListener("click",e=>{
   if(t.dataset.zoom){zoomImg(t.dataset.zoom);return}
   if(t.id==="tabTeam"){S.view="team";S.teamForm=null;render();loadTeam();return}
   if(t.id==="tabServer"){S.view="server";render();pcStatus();return}
+  if(t.id==="noteAdd"){addNote();return}
+  if(t.dataset.notepub){S.notePub=t.dataset.notepub==="1";S.noteDraft=$("#nt_text")?.value||"";render();return}
+  if(t.dataset.noterm){S.noteDraft=$("#nt_text")?.value||"";removeNote(t.dataset.noterm);return}
+  if(t.dataset.quof){S.quoF=t.dataset.quof;render();return}
+  if(t.dataset.invf){S.invF=t.dataset.invf;render();return}
+  if(t.dataset.prof){S.profId=t.dataset.prof;S.profEdit=null;S.view="techprof";render();return}
+  if(t.dataset.profrange){S.profRange=t.dataset.profrange;render();return}
+  if(t.id==="profEdit"){S.profEdit={...(S.staff[S.profId]||{})};render();return}
+  if(t.id==="profCancel"){S.profEdit=null;render();return}
+  if(t.id==="profSave"){saveProf();return}
+  if(t.id==="profPicRm"){keepProf();S.profEdit.photo=null;render();return}
   if(t.id==="myPwOpen"){S.myPw=true;render();$("#mp_old")?.focus();return}
   if(t.id==="myPwCancel"){S.myPw=false;render();return}
   if(t.id==="myPwSave"){saveMyPw();return}
@@ -686,8 +739,8 @@ document.addEventListener("click",e=>{
   else if(t.id==="logoRm"){keepSettingsInputs();S.logoDraft={id:"",url:""};render()}
   else if(t.id==="fab"){const tl=coTpls();if(tl.length>1){S.view="tplpick";render()}else if(tl.length===1)startForm(null,{tpl:tl[0]});else startForm(null)}
   else if(t.dataset.newtpl){startForm(null,{tpl:t.dataset.newtpl})}
-  else if(t.dataset.go){S.view=t.dataset.go;render()}
-  else if(t.dataset.open){S.detailId=t.dataset.open;S.confirmDel=false;S.view="detail";render()}
+  else if(t.dataset.go){S.profEdit=null;S.view=t.dataset.go;render()}
+  else if(t.dataset.open){S.noteDraft="";S.notePub=false;S.detailId=t.dataset.open;S.confirmDel=false;S.view="detail";render()}
   else if(t.dataset.filter){S.filter=t.dataset.filter;render()}
   else if(t.dataset.range)setRange(t.dataset.range);
   else if(t.id==="editOne")startForm(S.cards.find(c=>c.id===S.detailId));
@@ -714,6 +767,9 @@ document.addEventListener("input",e=>{
   else if(e.target.dataset.asgq){const c=document.querySelector(`[data-asg="${e.target.dataset.asgq}"]`);if(c)c.checked=(parseInt(e.target.value)||0)>0}
 });
 document.addEventListener("change",e=>{
+  if(e.target.id==="cardStatus"){setCardStatus(S.detailId,e.target.value);return}
+  if(e.target.id==="billStatus"){setBillStatus(e.target.dataset.kind,e.target.value);return}
+  if(e.target.id==="profPic"){const fl=e.target.files[0];e.target.value="";if(fl)profPhoto(fl);return}
   if(["bk_freq","bk_hour","bk_keep"].includes(e.target.id)){const v=e.target.value;bakEdit(b=>{if(e.target.id==="bk_freq")b.freq=v;else if(e.target.id==="bk_hour")b.hour=+v;else b.keep=Math.max(3,Math.min(365,+v||30))});return}
   {const t=e.target;
   if(t.dataset?.billrate!=null){const id=t.dataset.billrate,v=Math.max(0,+t.value||0);db.doc("companies/"+id).update({billRate:v}).then(()=>{toast("Rate saved");render()});return}
@@ -829,7 +885,7 @@ async function saveCard(){
 }
 async function deleteCard(){
   const c=S.cards.find(x=>x.id===S.detailId);
-  try{await db.collection("jobcards").doc(S.detailId).delete();bb("del",[c?.jobNo,c?.customer].filter(Boolean).join(" · "),c?.jobNo||"");if(c?.partsUsed?.length)await applyStock(c.techId,c.partsUsed,[]);S.view="list";toast("Job card deleted");render()}
+  try{await db.collection("jobcards").doc(S.detailId).delete();for(const [m,k] of [[S.cardNotes,"cardnotes/"],[S.officeNotes,"officenotes/"]])if(m[S.detailId])await db.doc(k+S.detailId).delete();bb("del",[c?.jobNo,c?.customer].filter(Boolean).join(" · "),c?.jobNo||"");if(c?.partsUsed?.length)await applyStock(c.techId,c.partsUsed,[]);S.view="list";toast("Job card deleted");render()}
   catch(_){toast("Couldn't delete. Try again")}
 }
 async function saveSettings(){
@@ -1101,24 +1157,33 @@ function invListView(){
   return `<div class="stack">${chips}${tab==="quo"?quoListBody():invListBody()}</div>`;
 }
 function invListBody(){
-  const ready=S.cards.filter(c=>c.status==="done"&&!invFor(c.id)),list=[...S.invoices].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  const ready=S.cards.filter(c=>c.status==="done"&&!invFor(c.id)),list=[...S.invoices].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)),ist=v=>IST[v.status]?v.status:"unpaid",shown=S.invF==="all"?list:list.filter(v=>ist(v)===S.invF);
   const owed=list.filter(v=>v.status!=="paid"&&(v.currency||"ZAR")===invCfg().currency).reduce((a,v)=>a+invTotals(v).total,0);
   return `<div class="stats hero"><div class="stat"><b>${ready.length}</b><span>Ready to invoice</span></div><div class="stat"><b>${list.filter(v=>v.status!=="paid").length}</b><span>Unpaid</span></div><div class="stat"><b style="font-size:1.05rem;line-height:1.6;white-space:nowrap">${money(owed)}</b><span>Owed</span></div></div>
     ${ready.length?`<div class="day">Completed job cards, not invoiced yet<span>${ready.length}</span></div>`+ready.map(c=>`<div class="mach"><div class="pd"><b>${esc(c.customer||"No customer")}${c.site?", "+esc(c.site):""}</b><span>${esc(c.jobNo)}, ${fmtDate(c.date)}, ${esc(techName(c.techId))}</span></div><div class="row"><button class="btn primary icon-btn" type="button" data-newinv="${esc(c.id)}">Create invoice</button><button class="btn icon-btn" type="button" data-open="${esc(c.id)}">View job card</button></div></div>`).join(""):""}
-    <div class="day">Invoices<span>${list.length}</span></div>
-    ${list.length?list.map(v=>`<button type="button" class="card ${v.status==="paid"?"st-done":"st-follow"}" data-inv="${esc(v.id)}">
+    <div class="day">Invoices<span>${shown.length}</span></div>${catChips("invf",S.invF,[["all","All"],["unpaid","Waiting"],["hold","On hold"],["paid","Done"]],k=>k==="all"?list.length:list.filter(v=>ist(v)===k).length)}
+    ${list.length&&!shown.length?`<div class="empty"><p>None in this category.</p></div>`:list.length?shown.map(v=>`<button type="button" class="card ${v.status==="paid"?"st-done":"st-follow"}" data-inv="${esc(v.id)}">
       <span class="t">${esc(v.customer||"No customer")}</span><span class="jn">${esc(v.no)}</span>
-      <span class="s">${esc(v.site||"")}</span><span class="pill ${v.status==="paid"?"s-done":"s-follow"}">${v.status==="paid"?"Paid":"Unpaid"}</span>
+      <span class="s">${esc(v.site||"")}</span><span class="pill ${IST[ist(v)][1]}">${IST[ist(v)][0]}</span>
       <span class="m"><span><b>${money(invTotals(v).total,v.currency)}</b></span><span>${fmtDate(v.date)}</span><span>${esc(v.jobNo||"")}</span></span></button>`).join(""):`<div class="empty"><p>No invoices yet. Completed job cards show above, ready to invoice.</p></div>`}`;
 }
-const QST={open:["Waiting","s-follow"],accepted:["Accepted","s-done"],declined:["Declined","s-open"]};
+const QST={open:["Waiting","s-follow"],submitted:["Quote submitted","s-parts"],hold:["On hold","s-open"],accepted:["Accepted","s-done"],declined:["Declined","s-open"],done:["Done","s-done"]};
+const IST={unpaid:["Unpaid","s-follow"],hold:["On hold","s-open"],paid:["Paid","s-done"]};
+const quoWaits=v=>!QST[v.status]||v.status==="open"||v.status==="submitted";
+async function setBillStatus(kind,status){
+  const q=kind==="quo",v=q?S.quotes.find(x=>x.id===S.quoId):S.invoices.find(x=>x.id===S.invId);if(!v)return;
+  try{await db.doc((q?"quotes/":"invoices/")+v.id).update({status,updatedAt:Date.now()});toast("Status: "+(q?QST:IST)[status][0]);
+    // a quote that went to the client: its job card moves to Quote submitted too, unless the job is done
+    const c=q&&status==="submitted"&&S.cards.find(x=>x.id===v.jobId);if(c&&c.status!=="done"&&c.status!=="quoted")await db.doc("jobcards/"+c.id).update({status:"quoted",updatedAt:Date.now()})}
+  catch(_){toast("Couldn't save. Try again");render()}
+}
 function quoListBody(){
-  const ready=S.cards.filter(c=>c.status!=="done"&&!quoFor(c.id)),list=[...S.quotes].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-  const waiting=list.filter(v=>v.status==="open"),val=waiting.filter(v=>(v.currency||"ZAR")===invCfg().currency).reduce((a,v)=>a+invTotals(v).total,0);
+  const ready=S.cards.filter(c=>c.status!=="done"&&!quoFor(c.id)),list=[...S.quotes].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)),qst=v=>QST[v.status]?v.status:"open",shown=S.quoF==="all"?list:list.filter(v=>qst(v)===S.quoF);
+  const waiting=list.filter(quoWaits),val=waiting.filter(v=>(v.currency||"ZAR")===invCfg().currency).reduce((a,v)=>a+invTotals(v).total,0);
   return `<div class="stats hero"><div class="stat"><b>${ready.length}</b><span>Open job cards to quote</span></div><div class="stat"><b>${waiting.length}</b><span>Waiting for answer</span></div><div class="stat"><b style="font-size:1.05rem;line-height:1.6;white-space:nowrap">${money(val)}</b><span>Quoted</span></div></div>
     ${ready.length?`<div class="day">Job cards not finished, no quote yet<span>${ready.length}</span></div>`+ready.map(c=>`<div class="mach"><div class="pd"><b>${esc(c.customer||"No customer")}${c.site?", "+esc(c.site):""}</b><span>${esc(c.jobNo)}, ${fmtDate(c.date)}, ${esc((STATUSES[c.status]||STATUSES.open).label)}</span></div><div class="row"><button class="btn primary icon-btn" type="button" data-newquo="${esc(c.id)}">Create quote</button><button class="btn icon-btn" type="button" data-open="${esc(c.id)}">View job card</button></div></div>`).join(""):""}
-    <div class="day">Quotes<span>${list.length}</span></div>
-    ${list.length?list.map(v=>{const [l,cls]=QST[v.status]||QST.open,late=v.status==="open"&&v.validUntil&&v.validUntil<today();return `<button type="button" class="card ${v.status==="accepted"?"st-done":v.status==="declined"?"":"st-follow"}" data-quo="${esc(v.id)}">
+    <div class="day">Quotes<span>${shown.length}</span></div>${catChips("quof",S.quoF,[["all","All"],...Object.entries(QST).map(([k,v])=>[k,v[0]])],k=>k==="all"?list.length:list.filter(v=>qst(v)===k).length)}
+    ${list.length&&!shown.length?`<div class="empty"><p>None in this category.</p></div>`:list.length?shown.map(v=>{const [l,cls]=QST[v.status]||QST.open,late=quoWaits(v)&&v.validUntil&&v.validUntil<today();return `<button type="button" class="card ${v.status==="accepted"?"st-done":v.status==="declined"?"":"st-follow"}" data-quo="${esc(v.id)}">
       <span class="t">${esc(v.customer||"No customer")}</span><span class="jn">${esc(v.no)}</span>
       <span class="s">${esc(v.site||"")}</span><span class="pill ${late?"s-open":cls}">${late?"Expired":l}</span>
       <span class="m"><span><b>${money(invTotals(v).total,v.currency)}</b></span><span>Valid until ${fmtDate(v.validUntil)}</span><span>${esc(v.jobNo||"")}</span></span></button>`}).join(""):`<div class="empty"><p>No quotes yet. Make one from any job card that isn't finished, or from the job card screen.</p></div>`}`;
@@ -1167,16 +1232,17 @@ async function saveInvoice(){
 function billView(kind){
   const K=KIND[kind],v=K.list().find(x=>x.id===K.cur()),q=kind==="quo";
   if(!v)return `<div class="empty"><p>This ${K.one} was removed.</p><button class="btn" data-go="inv" type="button">Back</button></div>`;
-  const [ql,qc]=QST[v.status]||QST.open,late=q&&v.status==="open"&&v.validUntil&&v.validUntil<today();
-  const pill=q?`<span class="pill ${late?"s-open":qc}">${late?"Expired":ql}</span>`:`<span class="pill ${v.status==="paid"?"s-done":"s-follow"}">${v.status==="paid"?"Paid":"Unpaid"}</span>`;
+  const [ql,qc]=QST[v.status]||QST.open,late=q&&quoWaits(v)&&v.validUntil&&v.validUntil<today();
+  const pill=q?`<span class="pill ${late?"s-open":qc}">${late?"Expired":ql}</span>`:`<span class="pill ${(IST[v.status]||IST.unpaid)[1]}">${(IST[v.status]||IST.unpaid)[0]}</span>`;
   const p=q?"quo":"inv";
   const del=S.confirmDel?`<div class="confirm"><b>Delete ${K.one} ${esc(v.no)}?</b><span class="hint">The job card stays and can get a new ${K.one}.</span><div class="row"><button class="btn danger" id="${p}DelYes" type="button">Delete</button><button class="btn" id="invDelNo" type="button">Keep it</button></div></div>`:"";
-  const acts=q?`${v.status!=="accepted"?`<button class="btn" id="quoAccept" type="button">Accepted</button>`:""}${v.status==="open"?`<button class="btn" id="quoDecline" type="button">Declined</button>`:""}${v.status==="declined"?`<button class="btn" id="quoReopen" type="button">Still waiting</button>`:""}${invOn()?(v.invoiceId&&S.invoices.some(x=>x.id===v.invoiceId)?`<button class="btn" type="button" data-inv="${esc(v.invoiceId)}">${ic("doc")}Invoice ${esc(v.invoiceNo||"")}</button>`:`<button class="btn" id="quoToInv" type="button">${ic("doc")}Turn into invoice</button>`):""}`
+  const acts=q?`${v.status!=="accepted"?`<button class="btn" id="quoAccept" type="button">Accepted</button>`:""}${invOn()?(v.invoiceId&&S.invoices.some(x=>x.id===v.invoiceId)?`<button class="btn" type="button" data-inv="${esc(v.invoiceId)}">${ic("doc")}Invoice ${esc(v.invoiceNo||"")}</button>`:`<button class="btn" id="quoToInv" type="button">${ic("doc")}Turn into invoice</button>`):""}`
     :`<button class="btn" id="invPaid" type="button">${v.status==="paid"?"Mark unpaid":"Mark paid"}</button>`;
   return `<div class="stack detail">
     <div class="jobhead"><div class="top"><button class="btn icon-btn back" data-go="inv" type="button">${ic("back")}${billLabel()}</button>${pill}</div>
       <span class="jn">${esc(v.no)}, ${fmtDate(v.date)}${q?`, valid until ${fmtDate(v.validUntil)}`:""}</span><h2>${esc(v.customer||"No customer")}</h2>${v.site?`<span class="site">${esc(v.site)}</span>`:""}</div>
     <div class="actions"><button class="btn primary" id="${p}Pdf" type="button">${K.pdf}</button>${acts}<button class="btn" id="${p}Edit" type="button">${ic("edit")}Edit</button></div>
+    <div class="section"><label>Status<select id="billStatus" data-kind="${kind}">${Object.entries(q?QST:IST).map(([k,x])=>`<option value="${k}" ${((q?QST:IST)[v.status]?v.status:q?"open":"unpaid")===k?"selected":""}>${x[0]}</option>`).join("")}</select></label></div>
     <div class="section stack"><dl class="kv"><dt>Job card</dt><dd>${v.jobId&&S.cards.some(c=>c.id===v.jobId)?`<button class="linkbtn" style="padding:0" type="button" data-open="${esc(v.jobId)}">${esc(v.jobNo)}</button>`:esc(v.jobNo||"–")}</dd>${v.custRef?`<dt>Order / ref no.</dt><dd>${esc(v.custRef)}</dd>`:""}${v.equipment?`<dt>Machine</dt><dd>${esc(v.equipment)}</dd>`:""}</dl></div>
     <div class="section stack">${v.lines.map(l=>`<div class="iline"><span>${esc(l.desc)}</span><span class="sub">${l.qty} × ${money(l.price,v.currency)}</span><b>${money((+l.qty||0)*(+l.price||0),v.currency)}</b></div>`).join("")}<div class="totals">${totalsHtml(v)}</div>${v.notes?`<p class="hint">${esc(v.notes)}</p>`:""}</div>
     ${del||`<div><button class="btn danger" id="${p}DelAsk" type="button">Delete ${K.one}</button></div>`}</div>`;
@@ -1755,6 +1821,7 @@ async function tplPdf(c,mode,btn){
     if(s.money){doc.autoTable({...grid,startY:y+1.5,margin:{left:120,right:12},columnStyles:{0:{halign:"right"},1:{halign:"right",cellWidth:34,fontStyle:"bold"}},
       body:[["Spares",money(tot.spares)],["Labour",money(tot.labour)],["Transport",money(tot.transport)],["Total excl.",money(tot.excl)],["Total incl.",money(tot.incl)]]});y=doc.lastAutoTable.finalY}
   }
+  if(clientNoteText(c)){doc.autoTable({...grid,startY:y+1.5,head:[["COMMENTS"]],body:[[clientNoteText(c)]]});y=doc.lastAutoTable.finalY}
   // sign-off
   y+=3;if(y>270){doc.addPage();y=16}
   doc.setFont("helvetica","normal");doc.setFontSize(9);doc.text(`${T.sign.name}: ${c.signName||""}`,12,y+5);
@@ -1793,6 +1860,7 @@ function jobText(c){
   L.push(`*Job card ${c.jobNo}*`,`${fmtDate(c.date)} · ${techName(c.techId)}${c.serviceCo?` (${c.serviceCo})`:""}`,`*Customer:* ${c.customer||"–"}${c.site?` (${c.site})`:""}`);if(c.jobType)L.push(`*Job:* ${labelsOf(c.jobType,JOBTYPES).join(", ")}${c.dept?`, ${labelsOf(c.dept,DEPTS).join("/")}`:""}`);
   if(c.equipment||c.model)L.push(`*Machine:* ${[c.equipment,c.model].filter(Boolean).join(" · ")}${c.serial?` · S/N ${c.serial}`:""}`);
   if(c.fault)L.push(`*Fault:* ${c.fault}`);if(c.work)L.push(`*Work done:* ${c.work}`);if(c.partsUsed?.length)L.push(`*Parts:* ${c.partsUsed.map(u=>`${u.qty}x ${u.partNo} ${u.desc}`).join(", ")}`);if(c.loans?.length)L.push(`*Loan machine left:* ${c.loans.map(loanLabel).join(", ")}`);if(c.loanBack?.length)L.push(`*Loan machine collected:* ${c.loanBack.map(loanLabel).join(", ")}`);if(c.parts)L.push(`*Other parts:* ${c.parts}`);if(c.partsNeeded)L.push(`*Parts needed:* ${c.partsNeeded.replace(/\n/g,", ")}`);if(c.notes)L.push(`*Notes:* ${c.notes}`);
+  if(clientNoteText(c))L.push(`*Comments:* ${clientNoteText(c)}`);
   if(c.signName)L.push(`*Signed off by:* ${c.signName}`);
   L.push(`*Status:* ${(STATUSES[c.status]||STATUSES.open).label}${h!=null?` · ${h} h on site`:""}`);
   return L.join("\n");
@@ -1906,7 +1974,7 @@ async function pdfJob(c,btn,mode){
       doc.autoTable({...grid,startY:y,head:[["EQUIPMENT","MODEL","SERIAL NO."]],body:eqRows,bodyStyles:{minCellHeight:7},columnStyles:{0:{cellWidth:64},1:{cellWidth:64}}});
       y=doc.lastAutoTable.finalY+4}
     // work done
-    const desc=[c.fault&&("Fault: "+c.fault),c.work&&("Work done: "+c.work),c.notes&&("Notes: "+c.notes)].filter(Boolean).join("\n");
+    const desc=[c.fault&&("Fault: "+c.fault),c.work&&("Work done: "+c.work),c.notes&&("Notes: "+c.notes),clientNoteText(c)&&("Comments: "+clientNoteText(c))].filter(Boolean).join("\n");
     const done=c.status==="done"?"Yes":(STATUSES[c.status]||STATUSES.open).label;
     if(mach){const wRows=[[c.equipment||"",desc,done]];while(wRows.length<4)wRows.push(["","",""]);
       doc.autoTable({...grid,startY:y,head:[["EQUIPMENT","DESCRIPTION OF WORK DONE","WORK COMPLETE"]],body:wRows,bodyStyles:{minCellHeight:7},columnStyles:{0:{cellWidth:40},2:{cellWidth:32,halign:"center",fontStyle:"bold"}}})}
@@ -1956,7 +2024,7 @@ async function pdfSummary(btn){
     const range=`${r.from?fmtDate(r.from):"Start"} to ${r.to?fmtDate(r.to):fmtDate(today())}`;
     const doc=pdfBase("JOB SUMMARY",range,await logoData());let y=doc._top-3;
     const done=rows.filter(c=>c.status==="done").length,hrs=Math.round(rows.reduce((a,c)=>a+(hours(c.timeIn,c.timeOut)||0),0)*10)/10;
-    const stats=[[rows.length,"Jobs"],[done,"Completed"],[rows.filter(c=>c.status==="follow").length,"Follow-up needed"],[rows.filter(c=>c.status==="parts").length,"Awaiting parts"],[hrs,"Hours on site"]];
+    const stats=[[rows.length,"Jobs"],[done,"Done"],[rows.filter(c=>c.status==="follow").length,"Follow-up needed"],[rows.filter(c=>c.status==="parts").length,"Awaiting parts"],[hrs,"Hours on site"]];
     stats.forEach(([n,l],i)=>{const x=14+i*36.4;doc.setFillColor(...TINT);doc.rect(x,y,34.4,15,"F");doc.setFont("helvetica","bold");doc.setFontSize(14);doc.setTextColor(...NAVY);doc.text(String(n),x+3,y+7);doc.setFont("helvetica","normal");doc.setFontSize(7.5);doc.setTextColor(...GREY);doc.text(l,x+3,y+12)});
     if(r.tech!=="all"){doc.setFontSize(9);doc.setTextColor(...INK);doc.text("Technician: "+techName(r.tech),14,y+21)}
     doc.autoTable({startY:y+(r.tech!=="all"?25:20),headStyles:{fillColor:NAVY,textColor:255,fontSize:8},styles:{fontSize:8,cellPadding:1.9,textColor:INK,lineColor:RULE,lineWidth:0.1},alternateRowStyles:{fillColor:[246,248,251]},
@@ -2102,6 +2170,7 @@ window.onBack=()=>{
   if(S.view==="customer"){const c=S.customers.find(x=>x.id===S.custId);if(c&&S.customers.filter(x=>slug(x.name)===slug(c.name)).length>1){S.custGroup=slug(c.name);S.view="custgroup"}else S.view="cust";render();return true}
   if(S.view==="custgroup"){S.view="cust";render();return true}
   if(S.view==="team"&&S.teamForm){S.teamForm=null;render();return true}
+  if(S.view==="techprof"){if(S.profEdit)S.profEdit=null;else S.view="team";render();return true}
   if(S.view==="login"){if(S.loginMode){S.loginMode=null;render();return true}return false}
   if(S.view!=="list"&&S.view!=="wait"){S.view=isDev?"dev":"list";render();return true}
   return false;
@@ -2238,7 +2307,7 @@ async function readEv(ev,club){
 }
 /* a technician's phone only keeps their own job cards and van stock; the admin's keeps everything */
 function mine(path,data){if(isAdmin||isDev)return true;const a=path.split("/");
-  if(a[0]==="jobcards")return !data||data.techId===meId;
+  if(a[0]==="jobcards"||a[0]==="cardnotes")return !data||data.techId===meId;
   if(a[0]==="vanstock")return a[1]===meId;
   return a[0]==="customers"||a[0]==="settings"}
 async function onRec(ev){
@@ -2378,7 +2447,7 @@ function watchLogin(){
 let profile=null,isAdmin=false;const unsubs=[];
 const normUser=v=>String(v||"").trim().toLowerCase().replace(/[^a-z0-9._-]/g,"");
 const errMsg=(err,fallback)=>err?.offline?"Can't reach the server. Check the connection and try again":(err?.msg||fallback);
-function softRender(){if(!["form","settings","login","wait","invform"].includes(S.view)&&!(S.view==="team"&&S.teamForm)&&!(S.view==="van"&&S.partForm)&&!((S.view==="cust"&&S.addCust)||(S.view==="custgroup"&&(S.addStore||S.grpEdit))||(S.view==="customer"&&S.custEdit))&&!(S.view==="dev"&&S.coForm)&&!(S.view==="dev"&&S.devTab==="bill"&&(S.billSet||document.activeElement?.closest?.("#devBill input"))))render()}
+function softRender(){if(S.profEdit||S.rateEdit&&$("#rateForm")||S.view==="detail"&&document.activeElement?.id==="nt_text")return;if(!["form","settings","login","wait","invform"].includes(S.view)&&!(S.view==="team"&&S.teamForm)&&!(S.view==="van"&&S.partForm)&&!((S.view==="cust"&&S.addCust)||(S.view==="custgroup"&&(S.addStore||S.grpEdit))||(S.view==="customer"&&S.custEdit))&&!(S.view==="dev"&&S.coForm)&&!(S.view==="dev"&&S.devTab==="bill"&&(S.billSet||document.activeElement?.closest?.("#devBill input"))))render()}
 
 function loginView(){
   const useSrv=!SY.sameOrigin&&(S.useServer??!!SY.url);
@@ -2588,11 +2657,56 @@ function teamView(){
       <p class="hint">Give the username and password to the technician. They sign in once and the phone remembers it.</p>
     </fieldset></div></form>`;
   const rows=techs.map(t=>{const n=S.cards.filter(c=>c.techId===t.id).length,off=t.active===false;return `<div class="member${off?" off":""}">
-    <div class="who"><b>${esc(t.name)}</b><span>Username: ${esc(t.username)}</span><span>${n} job card${n===1?"":"s"}</span></div>
+    <div class="row" style="flex-wrap:nowrap;align-items:center;gap:12px;grid-column:auto">${avatar(t)}<div class="who"><b>${esc(t.name)}</b><span>Username: ${esc(t.username)}</span><span>${n} job card${n===1?"":"s"}</span></div></div>
     ${off?`<span class="pill s-open">Switched off</span>`:`<span class="pill s-done">Active</span>`}
-    <div class="row"><button class="btn icon-btn" type="button" data-resetpw="${esc(t.id)}">New password</button><button class="btn icon-btn${off?"":" danger"}" type="button" data-toggle="${esc(t.id)}">${off?"Switch on":"Switch off"}</button></div></div>`}).join("");
+    <div class="row"><button class="btn icon-btn" type="button" data-prof="${esc(t.id)}">Profile and hours</button><button class="btn icon-btn" type="button" data-resetpw="${esc(t.id)}">New password</button><button class="btn icon-btn${off?"":" danger"}" type="button" data-toggle="${esc(t.id)}">${off?"Switch on":"Switch off"}</button></div></div>`}).join("");
   return `<div class="stack">${pwReqBanner()}<div class="row" style="justify-content:space-between;align-items:center"><span class="hint">${techs.length} technician${techs.length===1?"":"s"}</span><button class="btn primary" id="addTech" type="button">${ic("plus")}Add technician</button></div>
     ${rows||`<div class="empty"><h2>No technicians yet</h2><p>Add each technician and give them their username and password. Their job cards come to you when their phone syncs.</p></div>`}</div>`;
+}
+/* ---------- technician profile: contact details, picture and hours ----------
+   Kept in "staff", which only the admin's devices keep. Hours are the time in and time out on their job cards. */
+const avatar=(t,big)=>{const ph=(S.profEdit&&S.profId===t.id?S.profEdit:S.staff[t.id]||{}).photo,cl="avatar"+(big?" big":"");
+  return ph?.id?`<img class="${cl}" ${imgSrc(ph.id)} alt="">`:`<span class="${cl}" aria-hidden="true" data-notr>${esc((t.name||"?").trim().split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase())}</span>`};
+const isoDay=d=>d.toLocaleDateString("en-CA");
+const PROF_RANGES=[["week","This week"],["lastweek","Last week"],["month","This month"],["lastmonth","Last month"],["all","Everything"]];
+function profDates(k){const d=new Date(),mon=new Date(d);mon.setDate(d.getDate()-(d.getDay()+6)%7);
+  if(k==="week")return [isoDay(mon),"9999"];
+  if(k==="lastweek"){const a=new Date(mon),b=new Date(mon);a.setDate(mon.getDate()-7);b.setDate(mon.getDate()-1);return [isoDay(a),isoDay(b)]}
+  if(k==="month")return [isoDay(new Date(d.getFullYear(),d.getMonth(),1)),"9999"];
+  if(k==="lastmonth")return [isoDay(new Date(d.getFullYear(),d.getMonth()-1,1)),isoDay(new Date(d.getFullYear(),d.getMonth(),0))];
+  return ["","9999"]}
+function techHours(id,k){const [from,to]=profDates(k),cards=S.cards.filter(c=>c.techId===id&&(c.date||"")>=from&&(c.date||"")<=to),days={};let total=0,missing=0;
+  for(const c of cards){const h=hours(c.timeIn,c.timeOut);if(h==null)missing++;else total+=h;(days[c.date||""]=days[c.date||""]||[]).push({c,h})}
+  return {total:Math.round(total*10)/10,missing,jobs:cards.length,days:Object.entries(days).sort((a,b)=>b[0].localeCompare(a[0]))}}
+function techProfView(){
+  const t=(S.team||[]).find(x=>x.id===S.profId);if(!t)return `<div class="empty"><p>This login was removed.</p><button class="btn" data-go="team" type="button">Back</button></div>`;
+  const p=S.staff[t.id]||{},e=S.profEdit,r=techHours(t.id,S.profRange);
+  const head=`<div class="jobhead"><div class="top"><button class="btn icon-btn back" data-go="team" type="button">${ic("back")}Team</button></div><h2>${esc(t.name)}</h2><span class="site">Username: ${esc(t.username)}</span></div>`;
+  if(e)return `<div class="stack detail">${head}<div class="section stack"><div class="row" style="align-items:center">${avatar(t,true)}<label class="btn filebtn">${ic("camera")}Choose a picture<input id="profPic" type="file" accept="image/*" hidden></label>${e.photo?.id?`<button class="btn icon-btn" type="button" id="profPicRm">Remove picture</button>`:""}</div>
+      <label>Job title<input id="pr_title" value="${esc(e.title||"")}" placeholder="e.g. Senior technician"></label>
+      <label>Phone number<input id="pr_phone" type="tel" value="${esc(e.phone||"")}"></label>
+      <label>Email<input id="pr_email" type="email" autocapitalize="none" value="${esc(e.email||"")}"></label>
+      <div class="row"><button class="btn" type="button" id="profCancel">Cancel</button><button class="btn primary" type="button" id="profSave">Save profile</button></div></div></div>`;
+  return `<div class="stack detail">${head}
+    <div class="section stack"><div class="row" style="align-items:center;flex-wrap:nowrap;gap:14px">${avatar(t,true)}<dl class="kv"><dt>Job title</dt><dd>${esc(p.title||"–")}</dd><dt>Phone</dt><dd>${p.phone?`<a href="tel:${esc(p.phone.replace(/[^+\d]/g,""))}">${esc(p.phone)}</a>`:"–"}</dd><dt>Email</dt><dd style="overflow-wrap:anywhere">${p.email?`<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`:"–"}</dd></dl></div>
+      <div><button class="btn icon-btn" type="button" id="profEdit">${ic("edit")}Edit profile</button></div></div>
+    <div class="section stack"><div class="block"><h3>Hours</h3></div>
+      <div class="chips">${PROF_RANGES.map(([k,l])=>`<button type="button" class="chip" data-profrange="${k}" aria-pressed="${S.profRange===k}">${l}</button>`).join("")}</div>
+      <div class="stats hero"><div class="stat"><b id="profTotal">${r.total}</b><span>Hours on site</span></div><div class="stat"><b>${r.jobs}</b><span>Jobs</span></div><div class="stat"><b>${r.days.length}</b><span>Days</span></div></div>
+      ${r.missing?`<p class="hint warn">${r.missing} job card${r.missing===1?" has":"s have"} no time in or time out, so ${r.missing===1?"it isn't":"they aren't"} counted.</p>`:""}
+      ${r.days.map(([d,l])=>`<div class="day">${d?esc(fmtDate(d)):"No date"}<span>${Math.round(l.reduce((a,x)=>a+(x.h||0),0)*10)/10} h</span></div>${l.map(({c,h})=>`<button type="button" class="hist" data-open="${esc(c.id)}"><b>${esc(c.customer||"No customer")}</b><span class="mono">${h==null?"–":h+" h"}</span><span class="sub">${esc(c.jobNo||"")}</span><span class="sub">${esc(c.timeIn||"–")} to ${esc(c.timeOut||"–")}</span></button>`).join("")}`).join("")||`<p class="hint">No job cards in this time.</p>`}
+    </div></div>`;
+}
+function keepProf(){const e=S.profEdit;if(!e)return;for(const k of ["title","phone","email"]){const x=$("#pr_"+k);if(x)e[k]=x.value.trim()}}
+async function profPhoto(file){
+  if(!assets){toast("Photo uploads aren't available for your access level");return}keepProf();const id=S.profId;toast("Saving picture…");
+  try{const r=await assets.upload(await compress(file),{type:"image/jpeg"});if(S.profEdit&&S.profId===id){keepProf();S.profEdit.photo={id:r.id,url:r.url||""};render()}}
+  catch(_){toast("Photo didn't save. Try again")}
+}
+async function saveProf(){
+  keepProf();const e=S.profEdit;
+  try{await db.doc("staff/"+S.profId).set({title:e.title||"",phone:e.phone||"",email:e.email||"",photo:e.photo?.id?{id:e.photo.id,url:e.photo.url||""}:null,updatedAt:Date.now()});S.profEdit=null;toast("Profile saved");render()}
+  catch(_){toast("Couldn't save. Try again")}
 }
 async function saveTeam(){
   const f=S.teamForm,pw=$("#t_pass").value.trim();
@@ -2886,7 +3000,7 @@ async function pullLinks(){
 function stopData(){
   while(unsubs.length){try{unsubs.pop()()}catch(_){}}
   for(const k of Object.keys(vanSubs)){try{vanSubs[k]()}catch(_){}delete vanSubs[k]}
-  S.company={name:"",footer:"",logoId:"",logoUrl:"",brandLogos:[]};applyTheme("");S.cards=[];S.customers=[];S.invoices=[];S.quotes=[];S.invCfg=null;S.companies=[];S.coForm=null;S.invForm=null;S.pick=null;S.vans={};S.techs=[];S.team=[];S.loaded=false;S.error=null;S.form=null;S.partForm=null;S.teamForm=null;S.detailId=null;
+  S.company={name:"",footer:"",logoId:"",logoUrl:"",brandLogos:[]};applyTheme("");S.cards=[];S.cardNotes={};S.officeNotes={};S.staff={};S.noteDraft="";S.profEdit=null;S.customers=[];S.invoices=[];S.quotes=[];S.invCfg=null;S.companies=[];S.coForm=null;S.invForm=null;S.pick=null;S.vans={};S.techs=[];S.team=[];S.loaded=false;S.error=null;S.form=null;S.partForm=null;S.teamForm=null;S.detailId=null;
 }
 function startData(){
   if(isDev){unsubs.push(db.collection("companies").onSnapshot(snap=>{S.companies=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.sk);softRender()}));
@@ -2898,6 +3012,8 @@ function startData(){
   unsubs.push(db.doc("settings/invoicing").onSnapshot(s=>{S.invCfg=s.exists?s.data():null;setTab(S.view);softRender()}));
   if(isAdmin)unsubs.push(db.collection("invoices").onSnapshot(snap=>{S.invoices=snap.docs.map(d=>({id:d.id,...d.data()}));softRender()}));
   if(isAdmin)unsubs.push(db.collection("quotes").onSnapshot(snap=>{S.quotes=snap.docs.map(d=>({id:d.id,...d.data()}));softRender()}));
+  const byId=(col,key)=>unsubs.push(db.collection(col).onSnapshot(snap=>{S[key]=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()]));softRender()}));
+  byId("cardnotes","cardNotes");if(isAdmin){byId("officenotes","officeNotes");byId("staff","staff")}
   S.vanTech=meId;subVan(meId);if(!isAdmin)S.techs=[meId];
   unsubs.push(db.collection("jobcards").onSnapshot(snap=>{
     S.loaded=true;S.error=null;

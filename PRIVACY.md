@@ -1,6 +1,6 @@
 # Privacy policy: Workforce Job Cards
 
-Last updated: 22 December 2026
+Last updated: 24 December 2026
 
 Workforce Job Cards ("the app") is made by Techbay (Fred Schallies, Richards Bay, South Africa) for companies whose technicians fill in job cards. This policy explains what the app keeps and where it goes.
 
@@ -9,6 +9,7 @@ Workforce Job Cards ("the app") is made by Techbay (Fred Schallies, Richards Bay
 The app keeps what a company and its staff type into it:
 
 - staff names and usernames (passwords are never kept; only a protected check value is stored)
+- if the company admin adds them: a staff member's job title, phone number, email address and profile picture, and their hours on site worked out from their job cards (only the company's admin sees these)
 - customers' names, addresses, phone numbers and email addresses
 - job cards: work done, parts, times, photos and signatures
 - stock, quotes and invoices, if the company uses them
