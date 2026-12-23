@@ -234,6 +234,57 @@ setInterval(() => checkUpdates(false), 3 * 3600e3);
 setTimeout(() => checkUpdates(true), 20000); // the PC just started: a good time to update
 
 // ---------- backups ----------
+// Schedule (how often, what time, how many to keep) is set in the app's Server tab. Each backup can also be copied to
+// other places: a second drive, a USB stick, or a cloud folder on this PC (Google Drive, OneDrive, Dropbox).
+// A place that isn't there at backup time (USB stick out) gets the latest backup as soon as it is back.
+const BAKSUB = "Workforce backups";
+const bakCfg = () => ({ freq: "daily", hour: 2, keep: KEEP_BACKUPS, copies: [], ...(cfg.bak || {}) });
+const FREQ = { "6h": 6 * 3600e3, "12h": 12 * 3600e3, daily: 864e5, weekly: 7 * 864e5 };
+function backupDue(now = new Date()) {
+  const b = bakCfg(), since = now.getTime() - (cfg.lastBackup || 0);
+  if (b.freq === "6h" || b.freq === "12h") return since >= FREQ[b.freq] - 6 * 60e3;
+  if (b.freq === "weekly") return now.getDay() === 0 && now.getHours() === b.hour && since > 6 * 864e5;
+  return now.getHours() === b.hour && since > 20 * 3600e3;
+}
+function copyOut(name) {
+  const b = bakCfg(), src = path.join(BAK, name); cfg.bakStatus = cfg.bakStatus || {};
+  for (const c of b.copies) {
+    const st = cfg.bakStatus[c.path] = { ...(cfg.bakStatus[c.path] || {}), tried: Date.now() };
+    try {
+      if (!fs.existsSync(c.path)) throw new Error("not plugged in or not found");
+      const dir = path.join(c.path, BAKSUB); fs.mkdirSync(dir, { recursive: true });
+      fs.copyFileSync(src, path.join(dir, name + ".tmp")); fs.renameSync(path.join(dir, name + ".tmp"), path.join(dir, name));
+      const all = fs.readdirSync(dir).filter(x => x.endsWith(".jobcards.gz")).sort();
+      for (const old of all.slice(0, Math.max(0, all.length - b.keep))) { try { fs.unlinkSync(path.join(dir, old)); } catch (_) {} }
+      Object.assign(st, { ok: true, last: name, at: Date.now(), err: "" });
+    } catch (e) { Object.assign(st, { ok: false, err: e.message }); log(`Backup copy to ${c.path} failed: ${e.message}`); }
+  }
+  saveCfg();
+}
+// a place that missed the latest backup (USB stick was out, laptop drive asleep): catch it up when it is back
+function catchUpCopies() {
+  const latest = fs.readdirSync(BAK).filter(x => x.endsWith(".jobcards.gz")).sort().pop(); if (!latest) return;
+  const st = cfg.bakStatus || {};
+  if (bakCfg().copies.some(c => st[c.path]?.last !== latest && fs.existsSync(c.path))) copyOut(latest);
+}
+// places worth offering: other drives (USB sticks show as removable) and cloud folders on this PC
+function bakPlaces() {
+  const out = [], home = os.homedir(), seen = new Set(), add = (p, label, kind) => { if (p && !seen.has(p.toLowerCase()) && fs.existsSync(p)) { seen.add(p.toLowerCase()); out.push({ path: p, label, kind }); } };
+  if (process.platform === "win32") {
+    let disks = [];
+    try { disks = JSON.parse(require("child_process").execFileSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID,DriveType,VolumeName | ConvertTo-Json"], { timeout: 8000, windowsHide: true }).toString() || "[]"); if (!Array.isArray(disks)) disks = [disks]; } catch (_) {}
+    const sys = (process.env.SystemDrive || "C:").toUpperCase();
+    for (const d of disks) { const id = String(d.DeviceID || "").toUpperCase(); if (!id || id === sys) continue;
+      const kind = d.DriveType === 2 ? "usb" : d.DriveType === 4 ? "network" : d.DriveType === 3 ? "drive" : ""; if (!kind) continue;
+      add(id + "\\", `${d.VolumeName || (kind === "usb" ? "USB stick" : kind === "network" ? "Network drive" : "Drive")} (${id})`, kind); }
+    for (const L of "DEFGHIJKLMNOPQRSTUVWXYZ") add(`${L}:\\My Drive`, `Google Drive (${L}:)`, "cloud");
+  } else {
+    for (const base of ["/media", "/mnt", "/Volumes"]) { try { for (const u of fs.readdirSync(base)) { const p1 = path.join(base, u); add(p1, u, "drive"); try { for (const v of fs.readdirSync(p1)) if (fs.statSync(path.join(p1, v)).isDirectory()) add(path.join(p1, v), v, "usb"); } catch (_) {} } } catch (_) {} }
+  }
+  try { for (const n of fs.readdirSync(home)) { if (/^OneDrive/i.test(n)) add(path.join(home, n), n.replace(/^OneDrive\s*-\s*/i, "OneDrive: "), "cloud"); if (/^(Google Drive|Dropbox|iCloudDrive|Box)$/i.test(n)) add(path.join(home, n), n, "cloud"); } } catch (_) {}
+  add(path.join(home, "Documents"), "Documents on this PC", "drive");
+  return out;
+}
 function backupNow(why) {
   const d = new Date(), z = n => String(n).padStart(2, "0"), stamp = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}h${z(d.getMinutes())}`;
   const name = `backup-${stamp}.jobcards.gz`, f = path.join(BAK, name);
@@ -241,8 +292,9 @@ function backupNow(why) {
   for (const k of idx.keys()) { const e = read(k); if (e) lines.push(JSON.stringify(e)); }
   fs.writeFileSync(f + ".tmp", zlib.gzipSync(lines.join("\n"))); fs.renameSync(f + ".tmp", f);
   const all = fs.readdirSync(BAK).filter(x => x.endsWith(".jobcards.gz")).sort();
-  for (const old of all.slice(0, Math.max(0, all.length - KEEP_BACKUPS))) fs.unlinkSync(path.join(BAK, old));
+  for (const old of all.slice(0, Math.max(0, all.length - bakCfg().keep))) fs.unlinkSync(path.join(BAK, old));
   log(`Backup made (${why}): ${name}, ${lines.length - 1} records`); cfg.lastBackup = Date.now(); saveCfg();
+  copyOut(name);
   return name;
 }
 function restore(buf) {
@@ -254,8 +306,8 @@ function restore(buf) {
   for (const l of lines.slice(1)) { try { const [ok, msg] = store(JSON.parse(l), null); if (ok && !msg) n++; } catch (_) {} }
   mirrorRestart(); log(`Backup restored: ${n} records put back`); return n;
 }
-setInterval(() => { const d = new Date(); if (d.getHours() === 2 && Date.now() - (cfg.lastBackup || 0) > 20 * 3600e3) backupNow("nightly"); }, 10 * 60e3);
-if (!cfg.lastBackup || Date.now() - cfg.lastBackup > 26 * 3600e3) setTimeout(() => { if (idx.size) backupNow("catching up"); }, 60e3);
+setInterval(() => { try { if (backupDue()) backupNow("scheduled"); else catchUpCopies(); } catch (e) { log("Backup failed: " + e.message); } }, 5 * 60e3);
+{ const late = (FREQ[bakCfg().freq] || 864e5) + 6 * 3600e3; if (!cfg.lastBackup || Date.now() - cfg.lastBackup > late) setTimeout(() => { if (idx.size) backupNow("catching up"); }, 60e3); }
 
 // ---------- admin page ----------
 // the server's controls only answer on this PC itself (not through the internet link). Inside the app they show
@@ -276,7 +328,7 @@ async function admin(req, res, url) {
     const n = companyCounts(), files = fs.readdirSync(BAK).filter(x => x.endsWith(".jobcards.gz")).sort().reverse();
     if (Date.now() - pairAt > 7 * 864e5) setCode();
     return send(res, 200, { server: true, version: `1.0.${Math.max(BUILD, webBuild())}`, program: BUILD, update: UP, pk: getPublicKey(Buffer.from(cfg.sk, "hex")), urls: phoneUrls(), local: `ws://localhost:${PORT}`, code: pairCode, link: LINK, addresses: addresses(), companies: cfg.companies.map(c => ({ ...c, records: n[c.pk] || 0 })), records: idx.size,
-      backups: files.map(f => ({ name: f, size: fs.statSync(path.join(BAK, f)).size })), lastBackup: cfg.lastBackup || 0, mirror: MR.status, started: stats.started });
+      backups: files.map(f => ({ name: f, size: fs.statSync(path.join(BAK, f)).size })), lastBackup: cfg.lastBackup || 0, bak: bakCfg(), bakStatus: cfg.bakStatus || {}, bakDir: BAK, mirror: MR.status, started: stats.started });
   }
   // a company admin signed in to the app on this PC: the company joins this server without a code
   if (p === "/admin/api/pairlocal" && m === "POST") {
@@ -289,6 +341,23 @@ async function admin(req, res, url) {
     return send(res, 200, { pk: getPublicKey(Buffer.from(cfg.sk, "hex")), urls: phoneUrls(), local: `ws://localhost:${PORT}` });
   }
   if (p === "/admin/api/backup" && m === "POST") return send(res, 200, { name: backupNow("by hand") });
+  if (p === "/admin/api/backupplaces" && m === "GET") return send(res, 200, { places: bakPlaces() });
+  if (p === "/admin/api/backupcfg" && m === "POST") {
+    let b; try { b = JSON.parse((await body(req, 2e4)).toString() || "{}"); } catch (_) { return send(res, 400, { error: "Bad request" }); }
+    const cur = bakCfg(), n = { freq: FREQ[b.freq] ? b.freq : cur.freq, hour: Number.isInteger(+b.hour) && +b.hour >= 0 && +b.hour < 24 ? +b.hour : cur.hour, keep: Math.max(3, Math.min(365, +b.keep || cur.keep)), copies: cur.copies };
+    if (Array.isArray(b.copies)) {
+      const copies = [];
+      for (const c of b.copies.slice(0, 6)) { const pth = String(c.path || "").trim(); if (!pth || !path.isAbsolute(pth)) return send(res, 400, { error: `"${pth}" isn't a full folder path` });
+        if (!copies.some(x => x.path.toLowerCase() === pth.toLowerCase())) copies.push({ path: pth, label: String(c.label || pth).slice(0, 80) }); }
+      for (const c of copies) if (!cur.copies.some(x => x.path === c.path)) { // a new place: check it can be written to
+        try { if (!fs.existsSync(c.path)) throw new Error("not found"); const t = path.join(c.path, BAKSUB); fs.mkdirSync(t, { recursive: true }); fs.writeFileSync(path.join(t, ".write-test"), "ok"); fs.unlinkSync(path.join(t, ".write-test")); }
+        catch (e) { return send(res, 400, { error: `Can't save backups in ${c.path} (${e.message})` }); } }
+      n.copies = copies;
+    }
+    cfg.bak = n; saveCfg(); log(`Backup schedule: ${n.freq}, ${n.hour}:00, keep ${n.keep}, copies to ${n.copies.map(c => c.path).join(", ") || "nowhere else"}`);
+    if (n.copies.length) catchUpCopies();
+    return send(res, 200, { bak: n, bakStatus: cfg.bakStatus || {} });
+  }
   if (p.startsWith("/admin/backups/") && m === "GET") {
     const f = path.basename(decodeURIComponent(p.slice(15))); const full = path.join(BAK, f);
     if (!f.endsWith(".jobcards.gz") || !fs.existsSync(full)) return send(res, 404, { error: "Not found" });

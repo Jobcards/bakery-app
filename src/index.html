@@ -547,6 +547,12 @@ document.addEventListener("click",e=>{
   if(t.dataset.zoom){zoomImg(t.dataset.zoom);return}
   if(t.id==="tabTeam"){S.view="team";S.teamForm=null;render();loadTeam();return}
   if(t.id==="tabServer"){S.view="server";render();pcStatus();return}
+  if(t.id==="bkFind"){t.disabled=true;pcCall("/admin/api/backupplaces").then(r=>{S.bakPlaces=r.places;render()}).catch(()=>toast("Couldn't look for drives"));return}
+  if(t.dataset.bkadd){const p=t.dataset.bkadd,l=t.dataset.bklabel;bakEdit(b=>b.copies.push({path:p,label:l}));return}
+  if(t.id==="bkAddPath"){const p=$("#bk_path").value.trim();if(!p){toast("Type the folder first");return}bakEdit(b=>b.copies.push({path:p,label:p}));return}
+  if(t.dataset.bkrm!=null){bakEdit(b=>b.copies.splice(+t.dataset.bkrm,1));return}
+  if(t.id==="bkCancel"){S.bakDraft=null;S.bakPlaces=null;render();return}
+  if(t.id==="bkSave"){bakSave();return}
   if(t.id==="pcBackup"){pcCall("/admin/api/backup",{method:"POST"}).then(()=>{toast("Backup made");pcStatus()}).catch(()=>toast("Couldn't make the backup"));return}
   if(t.id==="pcUpdate"){t.disabled=true;t.textContent="Checking…";pcCall("/admin/api/update",{method:"POST"}).then(r=>{toast(r.update?.state==="installing"?"Installing the update. The server restarts in a minute":`Up to date: version ${r.version}`);pcStatus()}).catch(()=>toast("Couldn't check for updates"));return}
   if(t.id==="pcNewCode"){pcCall("/admin/api/newcode",{method:"POST"}).then(pcStatus);return}
@@ -703,6 +709,7 @@ document.addEventListener("input",e=>{
   else if(e.target.dataset.asgq){const c=document.querySelector(`[data-asg="${e.target.dataset.asgq}"]`);if(c)c.checked=(parseInt(e.target.value)||0)>0}
 });
 document.addEventListener("change",e=>{
+  if(["bk_freq","bk_hour","bk_keep"].includes(e.target.id)){const v=e.target.value;bakEdit(b=>{if(e.target.id==="bk_freq")b.freq=v;else if(e.target.id==="bk_hour")b.hour=+v;else b.keep=Math.max(3,Math.min(365,+v||30))});return}
   {const t=e.target;
   if(t.dataset?.billrate!=null){const id=t.dataset.billrate,v=Math.max(0,+t.value||0);db.doc("companies/"+id).update({billRate:v}).then(()=>{toast("Rate saved");render()});return}
   if(t.dataset?.billusers!=null){(S.billUsers||(S.billUsers={}))[t.dataset.billusers]=Math.max(0,Math.floor(+t.value||0));render();return}
@@ -2705,9 +2712,9 @@ function serverView(){
       <div class="row"><button class="btn" type="button" id="pcUpdate">Check for updates now</button></div>
     </fieldset></div>
     <div class="section"><fieldset><legend>Backups</legend>
-      <p>Last backup: <b>${esc(when(s.lastBackup))}</b>. A backup is made every night at 2am and kept for 30 days.</p>
+      <p>Last backup: <b>${esc(when(s.lastBackup))}</b>. ${esc(bakWhen(s.bak))}, the last ${s.bak.keep} kept.</p>
       <div class="row"><button class="btn primary" type="button" id="pcBackup">Back up now</button><label class="btn filebtn">Restore from a backup file<input id="pcRestore" type="file" accept=".gz" hidden></label></div>
-      <p class="hint">Download a backup now and then and keep it on a USB stick or in Google Drive too.</p>
+      ${bakSchedule(s)}
       ${s.backups.length?`<div class="stack" style="gap:8px">${s.backups.slice(0,10).map(b=>`<div class="part"><div class="pd"><b class="mono" data-notr>${esc(b.name)}</b><span>${kb(b.size)}</span></div><a class="btn" href="/admin/backups/${encodeURIComponent(b.name)}" download>Download</a></div>`).join("")}</div>`:""}
     </fieldset></div>
     <div class="section"><fieldset><legend>Connect another company</legend>
@@ -2717,6 +2724,27 @@ function serverView(){
     </fieldset></div>
   </div>`;
 }
+const BAK_FREQ={"6h":"Every 6 hours","12h":"Every 12 hours",daily:"Every day",weekly:"Every week (Sunday)"};
+const hh=h=>String(h).padStart(2,"0")+":00";
+const bakWhen=b=>b.freq==="daily"?`A backup is made every day at ${hh(b.hour)}`:b.freq==="weekly"?`A backup is made every Sunday at ${hh(b.hour)}`:`A backup is made ${BAK_FREQ[b.freq].toLowerCase()}`;
+function bakSchedule(s){
+  const b=S.bakDraft||s.bak,st=s.bakStatus||{},when=t=>t?new Date(t).toLocaleString():"";
+  const icon=k=>({usb:"USB",cloud:"Cloud",network:"Network",drive:"Drive"}[k]||"Folder");
+  return `<div class="stack" style="gap:10px;margin-top:6px"><b>Backup schedule</b>
+    <div class="grid2 stack-sm"><label>How often<select id="bk_freq">${Object.entries(BAK_FREQ).map(([k,v])=>`<option value="${k}" ${b.freq===k?"selected":""}>${v}</option>`).join("")}</select></label>
+      <label>At what time<select id="bk_hour" ${/h$/.test(b.freq)?"disabled":""}>${Array.from({length:24},(_,h)=>`<option value="${h}" ${b.hour===h?"selected":""}>${hh(h)}</option>`).join("")}</select></label></div>
+    <label>How many backups to keep<input id="bk_keep" type="number" min="3" max="365" value="${b.keep}"></label>
+    <b>Also copy every backup to</b>
+    ${b.copies.length?`<div class="stack" style="gap:8px">${b.copies.map((c,i)=>{const x=st[c.path];return `<div class="part"><div class="pd"><b data-notr>${esc(c.label||c.path)}</b><span class="mono" data-notr>${esc(c.path)}</span>${x?(x.ok?`<span><span class="pill s-done">Copied</span> ${esc(when(x.at))}</span>`:`<span><span class="pill s-await">Not copied</span> ${esc(x.err||"")}. It gets the latest backup as soon as it is back.</span>`):`<span>Gets the next backup</span>`}</div><button class="btn" type="button" data-bkrm="${i}">Remove</button></div>`}).join("")}</div>`:`<p class="hint">Only on this PC for now. Add a USB stick, another drive or a cloud folder, so a broken or stolen PC doesn't take the backups with it.</p>`}
+    ${S.bakPlaces?`<div class="stack" style="gap:6px"><span class="hint">Places found on this PC. Tap one to add it.</span><div class="chips wrap">${S.bakPlaces.filter(p=>!b.copies.some(c=>c.path===p.path)).map((p,i)=>`<button type="button" class="chip" data-bkadd="${esc(p.path)}" data-bklabel="${esc(p.label)}">${icon(p.kind)}: ${esc(p.label)}</button>`).join("")||`<span class="hint">Nothing else found. Plug in a USB stick and look again.</span>`}</div>
+      <div class="row"><input id="bk_path" placeholder="Or type a folder, e.g. E:\\Backups" style="flex:1"><button class="btn" type="button" id="bkAddPath">Add</button></div></div>`
+      :`<div class="row"><button class="btn icon-btn" type="button" id="bkFind">${ic("plus")}Add a place</button></div>`}
+    <p class="hint">For Google Drive, OneDrive or Dropbox: install their app on this PC and sign in, then its folder shows here. Backups put there go to the cloud by themselves.</p>
+    ${S.bakDraft?`<div class="row"><button class="btn" type="button" id="bkCancel">Cancel</button><button class="btn primary" type="button" id="bkSave">Save backup settings</button></div>`:""}
+  </div>`;
+}
+function bakEdit(fn){const b=S.bakDraft||JSON.parse(JSON.stringify(ONPC.bak));fn(b);S.bakDraft=b;render()}
+async function bakSave(){try{const r=await pcCall("/admin/api/backupcfg",{method:"POST",body:JSON.stringify(S.bakDraft)});S.bakDraft=null;S.bakPlaces=null;toast("Backup settings saved");await pcStatus();render()}catch(err){toast(err.message||"Couldn't save the backup settings")}}
 function serverSection(){
   if(!isAdmin||isDev||!relayMode())return "";const cur=S.company.server;
   return `<div class="section"><fieldset><legend>Company server</legend>

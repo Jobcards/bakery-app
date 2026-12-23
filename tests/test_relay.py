@@ -333,6 +333,10 @@ async def main():
         ok("on the server PC the admin gets a Server tab, one window",await pc.title()=="Workforce")
         await pc.click("#tabServer"); await pc.wait_for_selector("text=is on this server",timeout=20000); await shot(pc,"s2_server_tab.png")
         t0=sv("/admin/api/status")["lastBackup"]; await asyncio.sleep(0.05); await pc.click("#pcBackup"); await pc.wait_for_selector("text=Backup made",timeout=20000); ok("back up from the Server tab",sv("/admin/api/status")["lastBackup"]>t0)
+        await pc.select_option("#bk_freq","6h"); await pc.click("#bkFind"); await pc.wait_for_selector("#bk_path",timeout=15000)
+        usb=tempfile.mkdtemp(); await pc.fill("#bk_path",usb); await pc.click("#bkAddPath"); await pc.click("#bkSave"); await pc.wait_for_selector("text=Backup settings saved",timeout=15000)
+        await pc.wait_for_selector("text=A backup is made every 6 hours",timeout=10000); await pc.screenshot(path="/tmp/bak_ui.png",full_page=True)
+        ok("backup schedule and a USB/cloud folder set from the Server tab",sv("/admin/api/status")["bak"]["freq"]=="6h" and os.path.isdir(os.path.join(usb,"Workforce backups")))
         ok("techs don't get the Server tab",await sp.locator("#tabServer:not([hidden])").count()==0)
     finally: srv.terminate()
     # several accounts on one phone
