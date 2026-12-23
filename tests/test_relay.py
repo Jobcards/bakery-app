@@ -419,6 +419,20 @@ async def main():
     await zp.click("#tabList"); await zp.click("#fab"); await zp.wait_for_selector("#f_customer"); await zp.fill("#f_customer","Shoprite"); await zp.press("#f_customer","Tab")
     opts=await zp.eval_on_selector_all("#storeList option","es=>es.map(e=>e.value)"); ok("the job card offers that customer's stores",set(opts)=={"Esikhawini","Richards Bay"},str(opts))
     await zp.click("#cancelForm") if await zp.locator("#cancelForm").count() else None
+    # machine photo: taken on the job card, kept on the customer's machine list, shown when a tech picks that machine
+    await zp.click("#tabList"); await zp.click("#fab"); await zp.wait_for_selector("#x_calledBy",timeout=10000)
+    await zp.fill("#f_customer","Boxer"); await zp.press("#f_customer","Tab"); await zp.wait_for_function("document.querySelector('#f_site').value==='Empangeni'",timeout=5000)
+    await zp.fill("#ln_x_equip_0_equip","Rational oven"); await zp.fill("#ln_x_equip_0_model","SCC 101"); await zp.fill("#ln_x_equip_0_serial","E11SH1234"); await zp.fill("#f_work","Checked")
+    await zp.set_input_files("#machGal",os.path.join(HERE,"photo.jpg")); await zp.wait_for_function("document.querySelector('#machPhotoBox img') && !document.querySelector('#machPhotoBox .up')",timeout=15000)
+    await zp.click("#saveBottom"); await zp.wait_for_selector("#pdfOne",timeout=20000)
+    ok("the job card shows the machine photo",await zp.locator("img.machimg").count()>=1)
+    await zp.click("#tabCust"); await zp.click(".card.cust:has-text('Boxer')"); await zp.wait_for_timeout(800)
+    if await zp.locator(".card.cust:has-text('Empangeni')").count(): await zp.click(".card.cust:has-text('Empangeni')")
+    await zp.wait_for_selector("text=Machines at this site",timeout=10000)
+    await zp.wait_for_selector(".mach img.machimg",timeout=10000); ok("the customer's machine list shows the machine photo",True)
+    await zp.click(".mach img.machimg"); await zp.wait_for_selector("#zoomBox img",timeout=5000); await zp.click("#zoomBox"); ok("tapping the machine photo opens it big",await zp.locator("#zoomBox").count()==0)
+    await zp.click("[data-machjob='0']"); await zp.wait_for_selector("#machPhotoBox img",timeout=10000); ok("a new job from that machine brings its photo along",True)
+    await zp.click("#cancelForm") if await zp.locator("#cancelForm").count() else None
     await b.close()
 relay=subprocess.Popen(["node",os.path.join(HERE,"relay.js"),"7447"],stdout=subprocess.DEVNULL)
 web=subprocess.Popen([sys.executable,"-m","http.server","8793","-d",os.path.join(ROOT,"www")],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(1.2)

@@ -189,6 +189,11 @@ textarea{resize:vertical;min-height:88px}
 .lbl{font-size:.88rem;font-weight:600}
 .filebtn{flex-direction:row;font-size:.95rem;font-weight:700;color:var(--navy)}
 .mach{border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.machimg{width:100%;max-width:260px;aspect-ratio:4/3;object-fit:cover;border-radius:var(--r);background:var(--bg);cursor:zoom-in}
+.chipimg{width:44px;height:44px;object-fit:cover;border-radius:6px;margin-right:8px;vertical-align:middle;background:var(--bg)}
+.ph.machph{max-width:220px}
+#zoomBox{position:fixed;inset:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;z-index:999;cursor:zoom-out}
+#zoomBox img{max-width:96vw;max-height:92vh;border-radius:8px}
 .mach .pd{display:flex;flex-direction:column;min-width:0}
 .mach .pd b{overflow-wrap:anywhere}
 .mach .pd span{color:var(--muted);font-size:.88rem;overflow-wrap:anywhere}
@@ -380,6 +385,7 @@ function render(){
 }
 function statusPill(s){const st=STATUSES[s]||STATUSES.open;return `<span class="pill ${st.cls}">${st.label}</span>`}
 function photoUrl(p){return blobSrc(p.id)}
+function zoomImg(id){if(!id)return;document.getElementById("zoomBox")?.remove();const d=document.createElement("div");d.id="zoomBox";d.innerHTML=`<img ${imgSrc(id)} alt="">`;document.body.appendChild(d);hydrate()}
 function imgSrc(id){const u=blobSrc(id);return u?`src="${esc(u)}"`:`data-blob="${esc(id||"")}"`}
 function filtered(){
   const q=S.q.trim().toLowerCase();
@@ -430,6 +436,7 @@ function detailView(){
       ${c.contact?`<dt>Site contact</dt><dd>${esc(c.contact)}</dd>`:""}
       ${usesMachines()||c.equipment?`<dt>Equipment</dt><dd>${esc(c.equipment||"–")}${c.model?` · ${esc(c.model)}`:""}</dd>`:""}
       ${c.serial?`<dt>Serial no.</dt><dd class="mono">${esc(c.serial)}</dd>`:""}
+      ${c.machPhoto?.id?`<dt>Machine photo</dt><dd><img class="machimg" ${imgSrc(c.machPhoto.id)} alt="Machine" data-zoom="${esc(c.machPhoto.id)}"></dd>`:""}
       ${c.custRef?`<dt>Order / ref no.</dt><dd class="mono">${esc(c.custRef)}</dd>`:""}
     </dl></div>
     ${c.tpl&&TPL[c.tpl]?`<div class="section stack"><div class="block"><h3>${esc(TPL[c.tpl].name)}</h3></div>${tplDetail(c)}</div>`:""}
@@ -461,6 +468,7 @@ function formView(){
       <div id="machBox" class="stack" style="gap:6px"></div>
       <label>Machine type<input id="f_equipment" list="equipList" value="${esc(f.equipment)}"><datalist id="equipList">${S.company.showMac===true?EQUIP.map(e=>`<option value="${e}">`).join(""):""}</datalist></label>
       <div class="grid2 stack-sm"><label>Make / model<input id="f_model" value="${esc(f.model)}"></label><label>Serial no.<input id="f_serial" value="${esc(f.serial)}"></label></div>
+      ${machPhotoBlock()}
     </fieldset></div>
     <div class="section"><fieldset><legend>Work</legend>
       <label>Fault reported<textarea id="f_fault">${esc(f.fault)}</textarea></label>
@@ -534,7 +542,9 @@ function setRange(k){const d=new Date();const iso=x=>x.toLocaleDateString("en-CA
 
 /* ---------- events ---------- */
 document.addEventListener("click",e=>{
-  const t=e.target.closest("button,[data-open]");if(!t)return;
+  const t=e.target.closest("button,[data-open],[data-zoom],#zoomBox");if(!t)return;
+  if(t.id==="zoomBox"){t.remove();return}
+  if(t.dataset.zoom){zoomImg(t.dataset.zoom);return}
   if(t.id==="tabTeam"){S.view="team";S.teamForm=null;render();loadTeam();return}
   if(t.id==="tabServer"){S.view="server";render();pcStatus();return}
   if(t.id==="pcBackup"){pcCall("/admin/api/backup",{method:"POST"}).then(()=>{toast("Backup made");pcStatus()}).catch(()=>toast("Couldn't make the backup"));return}
@@ -608,9 +618,11 @@ document.addEventListener("click",e=>{
   if(t.id==="grpDelNo"){S.grpDel=null;render();return}
   if(t.id==="grpDelYes"){const g=custGroups().find(x=>x.key===S.custGroup);if(g)delStores(g.stores).then(()=>{S.grpDel=null;S.view="cust";toast(g.name+" deleted");render()}).catch(()=>toast("Couldn't delete. Try again"));return}
   if(t.id==="addStoreCancel"){S.addStore=false;render();return}
-  if(t.id==="newHere"||t.dataset.machjob!=null){const c=S.customers.find(x=>x.id===S.custId);if(c){const m=t.dataset.machjob!=null?(c.machines||[])[+t.dataset.machjob]:null;startForm(null,{customer:c.name,site:c.site||"",contact:c.contact||"",...(m?{equipment:m.equipment||"",model:m.model||"",serial:m.serial||""}:{})})}return}
+  if(t.id==="newHere"||t.dataset.machjob!=null){const c=S.customers.find(x=>x.id===S.custId);if(c){const m=t.dataset.machjob!=null?(c.machines||[])[+t.dataset.machjob]:null;startForm(null,{customer:c.name,site:c.site||"",contact:c.contact||"",...(m?{equipment:m.equipment||"",model:m.model||"",serial:m.serial||"",machPhoto:m.photo?.id?{...m.photo}:null}:{})})}return}
   if(t.dataset.rmmach!=null){removeMachine(+t.dataset.rmmach);return}
   if(t.dataset.mach!=null){pickMachine(+t.dataset.mach);return}
+  if(t.id==="machPhotoRm"){if(S.form)S.form.machPhoto=null;renderMachPhoto();return}
+
   if(t.dataset.tog){const i=t.dataset.tog.indexOf(":"),k=t.dataset.tog.slice(0,i),v=decodeURIComponent(t.dataset.tog.slice(i+1)),el=$("#f_"+k),cur=listOf(el.value),on=!cur.includes(v);
     el.value=(on?[...cur,v]:cur.filter(x=>x!==v)).join(",");t.setAttribute("aria-pressed",on);return}
   if(t.dataset.xchoice&&S.form){const [k,v]=t.dataset.xchoice.split("|");const cur=tplGet(S.form,k);tplSet(S.form,k,cur===v?"":v);document.querySelectorAll(`[data-xchoice^="${k}|"]`).forEach(b=>b.setAttribute("aria-pressed",b.dataset.xchoice===`${k}|${tplGet(S.form,k)}`));return}
@@ -734,6 +746,23 @@ function startForm(c,pre){
 function bindForm(){
   renderPhotos();renderUsed();custAssist(false);setupPad();
   for(const id of ["camIn","galIn"])$("#"+id).addEventListener("change",e=>{addPhotos([...e.target.files]);e.target.value=""});
+  for(const id of ["machCam","machGal"]){const el=$("#"+id);if(el)el.addEventListener("change",e=>{const fl=e.target.files[0];e.target.value="";if(fl)addMachPhoto(fl)})}
+  renderMachPhoto();
+}
+/* one photo of the machine itself: saved on the job card and on the customer's machine list,
+   so the office sees what each machine looks like and the tech can check he's on the right one */
+function machPhotoBlock(){return `<div class="stack" style="gap:6px"><span class="lbl">Photo of the machine</span><div id="machPhotoBox"></div>
+  <div class="row"><label class="btn filebtn">${ic("camera")}Take photo<input id="machCam" type="file" accept="image/*" capture="environment" hidden></label><label class="btn filebtn">From gallery<input id="machGal" type="file" accept="image/*" hidden></label></div>
+  <p class="hint">Shows on this customer's machine list, so the next tech can see it's the right machine.</p></div>`}
+const tplHasMach=T=>T.sections.some(s=>(s.fields||[]).some(x=>x.k==="equipment")||s.lines?.k==="x.equip");
+function renderMachPhoto(){const b=$("#machPhotoBox");if(!b||!S.form)return;const m=S.form.machPhoto;
+  b.innerHTML=m?`<div class="ph machph"><img ${m.preview?`src="${esc(m.preview)}"`:imgSrc(m.id)} alt="Machine" data-zoom="${esc(m.id||"")}">${m.uploading?`<span class="up">Saving…</span>`:""}<button class="x" type="button" id="machPhotoRm" aria-label="Remove machine photo">×</button></div>`:"";hydrate()}
+async function addMachPhoto(file){
+  if(!assets){toast("Photo uploads aren't available for your access level");return}
+  readForm();if(S.form.tpl)readTplForm();const p={preview:URL.createObjectURL(file),uploading:true};S.form.machPhoto=p;renderMachPhoto();
+  try{const blob=await compress(file);const r=await assets.upload(blob,{type:"image/jpeg"});if(S.form?.machPhoto===p)S.form.machPhoto={id:r.id,url:r.url||""}}
+  catch(err){if(S.form?.machPhoto===p)S.form.machPhoto=null;toast(err?.code==="too_large"?"That photo is too large":"Photo didn't save. Try again")}
+  renderMachPhoto();
 }
 function readForm(){for(const k of FIELDS){const el=$("#f_"+k);if(el)S.form[k]=el.value.trim()}}
 async function compress(file){
@@ -758,10 +787,11 @@ async function addPhotos(files){
 async function saveCard(){
   readForm();if(S.form.tpl)readTplForm();const f=S.form;
   if(!f.jobNo){toast("Add a job number");$("#f_jobNo").focus();return}
-  if(f.photos.some(p=>p.uploading)){toast("Wait for photos to finish saving");return}
+  if(f.photos.some(p=>p.uploading)||f.machPhoto?.uploading){toast("Wait for photos to finish saving");return}
   if(!db){toast("Can't reach the job card store. Reopen the app and try again");return}
   const data={};for(const k of FIELDS)data[k]=f[k]||"";
   data.photos=f.photos.filter(p=>p.id).map(p=>({id:p.id,url:p.url||"",caption:p.caption||""}));
+  data.machPhoto=f.machPhoto?.id?{id:f.machPhoto.id,url:f.machPhoto.url||""}:null;
   data.partsUsed=(f.partsUsed||[]).map(u=>({partId:u.partId,partNo:u.partNo||"",desc:u.desc||"",qty:+u.qty||0,price:+u.price||0}));
   data.loans=(f.loans||[]).map(l=>({id:l.id,partNo:l.partNo||"",desc:l.desc||""}));data.loanBack=(f.loanBack||[]).map(l=>({id:l.id,partNo:l.partNo||"",desc:l.desc||""}));
   if(f.tpl){data.tpl=f.tpl;data.x=f.x||{}}
@@ -1430,13 +1460,15 @@ async function rememberCustomer(card){
   const cur=S.customers.find(c=>c.id===id);const d=cur?{...cur}:{contact:"",machines:[],createdAt:Date.now()};delete d.id;
   d.name=card.customer;d.site=card.site||"";if(card.contact)d.contact=card.contact;
   const ms=(d.machines||[]).map(m=>({...m}));
-  if(card.equipment||card.model||card.serial){
-    const m={equipment:card.equipment||"",model:card.model||"",serial:card.serial||""};
+  const list=[];if(card.equipment||card.model||card.serial)list.push({equipment:card.equipment||"",model:card.model||"",serial:card.serial||""});
+  for(const r of (card.x&&Array.isArray(card.x.equip)?card.x.equip:[]))if(r&&(r.equip||r.model||r.serial))list.push({equipment:r.equip||"",model:r.model||"",serial:r.serial||""});
+  list.forEach((m,i)=>{
     let ex=ms.find(x=>machKey(x)===machKey(m));
     if(!ex&&m.serial)ex=ms.find(x=>!x.serial&&x.equipment===m.equipment&&x.model===m.model); // logged before without a serial number
     if(ex)Object.assign(ex,m);else{ex={...m,addedAt:Date.now()};ms.push(ex)}
+    if(i===0&&card.machPhoto?.id)ex.photo={id:card.machPhoto.id,url:card.machPhoto.url||""}; // the machine photo belongs to the job's main machine
     if(!ex.lastDate||(card.date||"")>=ex.lastDate){ex.lastDate=card.date||"";ex.lastJob=card.jobNo||""}
-  }
+  });
   d.machines=ms;d.updatedAt=Date.now();
   await db.doc("customers/"+id).set(d);
 }
@@ -1502,7 +1534,7 @@ function customerView(){
     ${canWrite&&!S.custEdit?`<div class="actions"><button class="btn primary" id="newHere" type="button">New job card here</button>${isAdmin?`<button class="btn icon-btn" id="custEdit" type="button">${ic("edit")}Edit</button>${S.custDel===c.id?`<button class="btn icon-btn danger" id="custDelYes" type="button">Delete ${esc(c.site||c.name)}</button><button class="btn" id="custDelNo" type="button">Keep</button>`:`<button class="btn icon-btn danger" id="custDel" type="button">Delete</button>`}`:""}</div>`:""}
     ${S.custDel===c.id?`<p class="hint warn">This removes the ${many?"store":"customer"} and its machine list. Job cards already done stay as they are.</p>`:""}
     <div class="section stack" ${usesMachines()?"":"hidden"}><div class="block"><h3>Machines at this site</h3></div>
-      ${ms.length?ms.map((m,i)=>`<div class="mach"><div class="pd"><b>${esc(m.equipment||"Machine")}</b><span>${esc([m.model,m.serial&&("S/N "+m.serial)].filter(Boolean).join(", ")||"No model or serial yet")}</span>${m.lastDate?`<span>Last job ${fmtDate(m.lastDate)}${m.lastJob?", "+esc(m.lastJob):""}</span>`:""}</div>
+      ${ms.length?ms.map((m,i)=>`<div class="mach">${m.photo?.id?`<img class="machimg" ${imgSrc(m.photo.id)} alt="${esc(m.equipment||"Machine")}" data-zoom="${esc(m.photo.id)}">`:""}<div class="pd"><b>${esc(m.equipment||"Machine")}</b><span>${esc([m.model,m.serial&&("S/N "+m.serial)].filter(Boolean).join(", ")||"No model or serial yet")}</span>${m.lastDate?`<span>Last job ${fmtDate(m.lastDate)}${m.lastJob?", "+esc(m.lastJob):""}</span>`:""}</div>
         ${canWrite?`<div class="row"><button class="btn icon-btn" type="button" data-machjob="${i}">New job</button><button class="btn icon-btn danger" type="button" data-rmmach="${i}">Remove</button></div>`:""}</div>`).join(""):`<p class="hint">No machines logged here yet. They are added when a job card with a machine is saved.</p>`}
     </div>
     <div class="section stack"><div class="block"><h3>Job history</h3></div>
@@ -1522,9 +1554,10 @@ function custAssist(fill){
   const cur=nm?S.customers.find(c=>c.id===custId(nm,siteEl?.value||"")):null;
   if(fill&&cur?.contact&&$("#f_contact")&&!$("#f_contact").value.trim())$("#f_contact").value=cur.contact;
   S.formMach=cur?.machines||[];const box=$("#machBox");
-  if(box)box.innerHTML=S.formMach.length?`<span class="hint">Machines logged at this site. Tap one to fill it in.</span><div class="chips wrap">${S.formMach.map((m,i)=>`<button type="button" class="chip" data-mach="${i}">${esc(machLabel(m))}</button>`).join("")}</div>`:"";
+  if(box){box.innerHTML=S.formMach.length?`<span class="hint">Machines logged at this site. Tap one to fill it in.</span><div class="chips wrap">${S.formMach.map((m,i)=>`<button type="button" class="chip" data-mach="${i}">${m.photo?.id?`<img class="chipimg" ${imgSrc(m.photo.id)} alt="">`:""}${esc(machLabel(m))}</button>`).join("")}</div>`:"";hydrate()}
 }
 function pickMachine(i){const m=(S.formMach||[])[i];if(!m)return;$("#f_equipment").value=m.equipment||"";$("#f_model").value=m.model||"";$("#f_serial").value=m.serial||"";
+  if(m.photo?.id&&S.form&&!S.form.machPhoto?.uploading){S.form.machPhoto={...m.photo};renderMachPhoto()}
   document.querySelectorAll("[data-mach]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.mach===String(i)))}
 
 /* ---------- company job card layouts ----------
@@ -1612,6 +1645,7 @@ function tplFormView(){
   return `<form id="jobForm" class="stack" novalidate>
     <div class="formbar"><button class="btn icon-btn" id="cancelForm" type="button">Cancel</button><b>${esc(T.name)}</b><button class="btn primary icon-btn" type="submit" id="saveTop">Save</button></div>
     ${T.sections.map(sec).join("")}
+    ${tplHasMach(T)?`<div class="section"><fieldset><legend>Machine photo</legend>${machPhotoBlock()}</fieldset></div>`:""}
     <div class="section"><fieldset><legend>Status</legend><input type="hidden" id="f_status" value="${esc(f.status)}"><div class="chips wrap">${Object.entries(STATUSES).map(([k,v])=>`<button type="button" class="chip" data-status="${k}" aria-pressed="${f.status===k}">${v.label}</button>`).join("")}</div></fieldset></div>
     <div class="section"><fieldset><legend>Photos</legend>
       <div class="row"><label class="btn filebtn">${ic("camera")}Take photo<input id="camIn" type="file" accept="image/*" capture="environment" hidden></label>
@@ -1860,7 +1894,7 @@ async function pdfJob(c,btn,mode){
     const terms=`BY SIGNING THIS JOB CARD YOU ACCEPT THAT THE WORK SPECIFIED HAS BEEN DONE IN A SATISFACTORY MANNER AND ACCEPT OUR TERMS AND CONDITIONS. PLEASE NOTE SPARES REMAIN THE PROPERTY OF ${(S.company.name||"THE SERVICE PROVIDER").toUpperCase()} UNTIL PAID IN FULL.`;
     doc.text(doc.splitTextToSize(terms,182),14,y+1);
     // photos on their own page
-    const ims=[];for(const p of c.photos||[]){try{ims.push({p,im:await imgData(await blobUrl(p.id))})}catch(_){}}
+    const ims=[];for(const p of [...(c.machPhoto?.id?[{id:c.machPhoto.id,caption:"Machine"}]:[]),...(c.photos||[])]){try{ims.push({p,im:await imgData(await blobUrl(p.id))})}catch(_){}}
     if(ims.length){doc.addPage();y=16;y=pdfHead(doc,"Photos, job card "+(c.jobNo||""),y)-2;const W=88,gap=6;let col=0,rowH=0;
       for(const {p,im} of ims){const hh=Math.min(W*im.h/im.w,95),ww=hh*im.w/im.h;if(y+hh+8>278){doc.addPage();y=16;col=0;rowH=0}
         const x=14+col*(W+gap);doc.addImage(im.data,"JPEG",x,y,ww,hh);
