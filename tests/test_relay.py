@@ -122,6 +122,14 @@ async def main():
     await admin.click("#invSave"); await admin.wait_for_selector("#invPdf"); ok("accepted quote turned into invoice INV-0002",await admin.locator("text=INV-0002").count()>0)
     await admin.click("[data-go=inv]"); await admin.click("[data-billtab=quo]"); await admin.click("[data-quo]"); await admin.wait_for_selector("text=Invoice INV-0002"); ok("the quote links to its invoice",True)
     await admin.click("[data-go=inv]"); await admin.click("[data-billtab=inv]"); await admin.wait_for_timeout(2700); await shot(admin,"i3_list.png"); ok("the invoiced job cards left the ready list",await admin.locator("[data-newinv]").count()==1)
+    # a customer's own rates: call-out, labour, travel and parts mark-up
+    await admin.click("#tabCust"); await admin.click(".card.cust:has-text('Bakery B')"); await admin.wait_for_selector("[data-rateedit]",timeout=10000)
+    await admin.click("[data-rateedit]"); await admin.fill("#rt_callout","200"); await admin.fill("#rt_labourRate","500"); await admin.fill("#rt_kmRate","5"); await admin.fill("#rt_markup","60"); await admin.click("#rateSave")
+    await admin.wait_for_selector("text=Parts mark-up (%)",timeout=10000); await shot(admin,"r1_rates.png"); ok("a customer's own rates are saved and shown",await admin.locator("text=Labour per hour").count()==1)
+    lines=await admin.evaluate("""()=>{const c=S.cards.find(x=>x.customer==='Bakery B');
+      const d=draftInvoice({...c,km:'10',partsUsed:[{partId:'',partNo:'EL-1',desc:'Element',qty:1,price:450,cost:300}]});return d.lines.map(l=>[l.desc.split(' ')[0],l.price])}""")
+    ok("their invoice uses them: call-out 200, labour 500/h, travel 5/km, part at cost 300 + 60% = 480",lines[0]==["Call-out",200] and lines[1][1]==500 and lines[2][1]==5 and lines[3][1]==480,str(lines))
+    ok("other customers keep the company rates",await admin.evaluate("draftInvoice(S.cards.find(x=>x.customer==='Bakery A')).lines[0].price")==350)
     await sipho.wait_for_timeout(1500); ok("technicians don't get the Invoices tab",await sipho.eval_on_selector("#tabInv","e=>e.hidden"))
     # a second company sees nothing of the first
     cctx,cbs=await page(b); await login(cbs,"cbsadmin","cbs-1234"); await cbs.wait_for_selector("#tabTeam:not([hidden])",timeout=30000); await cbs.wait_for_function("document.querySelector('#coName').textContent==='Coastal Bakery Services'",timeout=20000); await synced(cbs); await cbs.wait_for_timeout(1500)
@@ -438,6 +446,13 @@ async def main():
     await zp.click(".mach img.machimg"); await zp.wait_for_selector("#zoomBox img",timeout=5000); await zp.click("#zoomBox"); ok("tapping the machine photo opens it big",await zp.locator("#zoomBox").count()==0)
     await zp.click("[data-machjob='0']"); await zp.wait_for_selector("#machPhotoBox img",timeout=10000); ok("a new job from that machine brings its photo along",True)
     await zp.click("#cancelForm") if await zp.locator("#cancelForm").count() else None
+    # anyone (not the developer) can change their own password
+    await zp.click("#settingsBtn"); await zp.click("#myPwOpen"); await zp.fill("#mp_old","wrong-pass-1"); await zp.fill("#mp_new","zsp-new-pass-2"); await zp.fill("#mp_new2","zsp-new-pass-2"); await zp.click("#myPwSave")
+    await zp.wait_for_selector("text=Your current password isn't right",timeout=20000); ok("a wrong current password is refused",True)
+    await zp.fill("#mp_old","zsp-pass-1"); await zp.click("#myPwSave"); await zp.wait_for_selector("text=Password changed",timeout=30000); await shot(zp,"pw1_changed.png")
+    await zp.wait_for_timeout(2500); ok("this phone stays signed in after changing its own password",await zp.locator("#myPwOpen").count()==1)
+    nctx,np=await page(b); await login(np,"zspoffice","zsp-pass-1"); await np.wait_for_selector("text=Wrong username or password",timeout=30000); ok("the old password no longer works",True)
+    await login(np,"zspoffice","zsp-new-pass-2"); await np.wait_for_selector("#fab",timeout=40000); ok("signs in with the new password",True)
     await b.close()
 relay=subprocess.Popen(["node",os.path.join(HERE,"relay.js"),"7447"],stdout=subprocess.DEVNULL)
 web=subprocess.Popen([sys.executable,"-m","http.server","8793","-d",os.path.join(ROOT,"www")],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(1.2)
