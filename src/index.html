@@ -737,7 +737,7 @@ function tplPickView(){return `<div class="stack"><div class="formbar"><button c
 function startForm(c,pre){
   S.form=c?{...c,photos:(c.photos||[]).map(p=>({...p})),partsUsed:(c.partsUsed||[]).map(u=>({...u})),_orig:(c.partsUsed||[]).map(u=>({...u})),loans:(c.loans||[]).map(l=>({...l})),loanBack:(c.loanBack||[]).map(l=>({...l}))}:{partsUsed:[],_orig:[],jobNo:newJobNo(),date:today(),timeIn:"",timeOut:"",status:"done",serviceCo:LS("serviceCo")||"",customer:"",site:"",contact:"",custRef:"",equipment:"",model:"",serial:"",fault:"",work:"",parts:"",notes:"",signName:"",jobType:"",dept:"",partsNeeded:"",photos:[],...(pre||{})};
   // the form is in the writer's language: someone editing a card written in another language edits the translation, if there is one
-  if(c){const t=cardIn(c,LANG);if(t._trFrom){for(const f of TR_FIELDS)S.form[f]=t[f];S.form.photos=S.form.photos.map((p,i)=>({...p,caption:t.photos?.[i]?.caption??p.caption}));S.form._lang=LANG}else S.form._lang=cardLang(c)}
+  if(c){const t=cardIn(c,LANG);if(t._trFrom){for(const f of TR_FIELDS)S.form[f]=t[f];S.form.photos=S.form.photos.map((p,i)=>({...p,caption:t.photos?.[i]?.caption??p.caption}));S.form._lang=LANG;S.form._trEdit=true}else S.form._lang=cardLang(c)}
   else S.form._lang=LANG;
   if(!c&&pre?.tpl){S.form.tpl=pre.tpl;S.form.x={}}
   if(S.form.tpl)S.form.x=JSON.parse(JSON.stringify(S.form.x||{}));S.tplRows={};
@@ -795,7 +795,7 @@ async function saveCard(){
   data.partsUsed=(f.partsUsed||[]).map(u=>({partId:u.partId,partNo:u.partNo||"",desc:u.desc||"",qty:+u.qty||0,price:+u.price||0}));
   data.loans=(f.loans||[]).map(l=>({id:l.id,partNo:l.partNo||"",desc:l.desc||""}));data.loanBack=(f.loanBack||[]).map(l=>({id:l.id,partNo:l.partNo||"",desc:l.desc||""}));
   if(f.tpl){data.tpl=f.tpl;data.x=f.x||{}}
-  data.updatedAt=Date.now();data.lang=f._lang||LANG;if(data.serviceCo)LS("serviceCo",data.serviceCo);
+  data.updatedAt=Date.now();data.lang=(f._trEdit?f._lang:detectLang(cardText(data))||f._lang)||LANG;data.langSure=true;if(data.serviceCo)LS("serviceCo",data.serviceCo);
   if(/^\d{6}$/.test(data.jobNo)&&Math.floor(+data.jobNo/10000)===myBlock())LS("lastNo:"+meId,String(Math.max(+LS("lastNo:"+meId)||0,+data.jobNo%10000)));
   let sign={id:f.signId||"",at:f.signedAt||0};if(f._signCleared)sign={id:"",at:0};
   if(f._signed){try{const blob=await new Promise(r=>$("#signPad").toBlob(r,"image/png"));const r=await assets.upload(blob);sign={id:r.id,at:Date.now()}}catch(_){toast("Couldn't save the signature. Try again");return}}
@@ -2584,7 +2584,20 @@ const TR_FIELDS=["fault","work","parts","partsNeeded","notes"];
 const TR_MODELS={toEn:{id:"Xenova/opus-mt-ROMANCE-en",mb:115,pre:""},fromEn:{id:"Xenova/opus-mt-en-ROMANCE",mb:115,pre:l=>`>>${l}<< `}};
 const TR_LIB="https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js";
 const coLang=()=>LANG_NAMES[S.company.lang]?S.company.lang:"en";
-const cardLang=c=>LANG_NAMES[c?.lang]?c.lang:coLang();
+/* What language the tech really typed in: read from the words themselves, because a tech may type Portuguese
+   with the app set to English (or the other way round). Falls back to the language the card was saved with. */
+const LANG_WORDS={pt:"de do da dos das não nao com para que foi está esta estava sem uma um os as no na nos nas pelo pela muito também tambem trocado trocada substituído substituido substituída máquina maquina forno porta motor peça peças peca pecas limpeza limpo verificado funcionando funciona avariado avaria problema cliente técnico tecnico ligado desligado vazamento resistência resistencia".split(" "),
+  en:"the and was is are to of with not for on in at it this that were replaced checked cleaned tested working fault door motor machine oven customer no new old found fitted repaired".split(" ")};
+const LANG_SETS=Object.fromEntries(Object.entries(LANG_WORDS).map(([k,v])=>[k,new Set(v)]));
+function detectLang(text){
+  const t=String(text||"").toLowerCase();if(t.replace(/\s/g,"").length<8)return null;
+  const words=t.match(/[a-zà-ÿ]+/g)||[];const sc={pt:0,en:0};
+  for(const w of words){if(LANG_SETS.pt.has(w))sc.pt++;if(LANG_SETS.en.has(w))sc.en++}
+  sc.pt+=((t.match(/[ãõç]|ção|ções|ões/g)||[]).length)*1.5;
+  if(sc.pt>=2&&sc.pt>sc.en*1.5)return "pt";if(sc.en>=2&&sc.en>sc.pt*1.5)return "en";return null;
+}
+const cardText=c=>[...TR_FIELDS.map(f=>c?.[f]||""),...(c?.photos||[]).map(p=>p.caption||"")].join("\n");
+const cardLang=c=>{if(c?.langSure&&LANG_NAMES[c.lang])return c.lang;const d=detectLang(cardText(c));if(d&&LANG_NAMES[d])return d;return LANG_NAMES[c?.lang]?c.lang:coLang()};
 const trHash=t=>{let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return (h>>>0).toString(36)};
 const srcHash=c=>trHash(JSON.stringify([cardLang(c),...TR_FIELDS.map(f=>c[f]||""),...(c.photos||[]).map(p=>p.caption||"")]));
 const trModelFor=(from,to)=>to==="en"?TR_MODELS.toEn:from==="en"?TR_MODELS.fromEn:null;
@@ -2632,6 +2645,9 @@ let trRunning=false;
 async function trQueue(){
   if(trRunning||!db||isDev||!profile)return;trRunning=true;let changed=false;
   try{const co=coLang();
+    // the office (admin on a PC) gets the translator by itself the first time a job card needs it, so the office copy is always in the company language
+    if(isAdmin&&!window.Native?.isNative?.()&&!S.trBusy&&!trQueue.auto){const want=new Set();for(const c of S.cards)if(needsTr(c)){const f=cardLang(c);if(f!==co){const m=trModelFor(f,co);if(m&&!TRE.ready(m)&&!(c.tr&&c.tr.to===co&&c.tr.h===srcHash(c)))want.add(f)}}
+      if(want.size){trQueue.auto=true;const f=[...want][0];trRunning=false;trDownload(f,co);return}}
     for(const c of S.cards){
       if(!needsTr(c))continue;const from=cardLang(c);
       if(from!==co&&(c.techId===meId||isAdmin)&&!(c.tr&&c.tr.to===co&&c.tr.h===srcHash(c))){const m=trModelFor(from,co);

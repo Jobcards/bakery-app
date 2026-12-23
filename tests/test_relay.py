@@ -300,6 +300,7 @@ async def main():
     actx=await b.new_context(viewport={"width":400,"height":860}); ap=await actx.new_page(); ap.on("pageerror",lambda e:errors.append(str(e))); await ap.goto(URL)
     await login(ap,"zspadmin","zsp-7777"); await ap.wait_for_selector(".card:has-text('Padaria Beira')",timeout=40000); await ap.click(".card:has-text('Padaria Beira')")
     ok("admin reads it in English",await ap.locator("p:has-text('[en] Forno não aquece')").count()==1 and await ap.locator("text=Translated from Português").count()==1)
+    ok("Portuguese typed with the app set to English is still recognised",await ap.evaluate("detectLang('Forno nao aquece, trocado a resistencia da porta')==='pt' && cardLang({lang:'en',work:'Trocado o motor do forno, está a funcionar'})==='pt' && cardLang({lang:'pt',work:'Replaced the door seal and tested the oven'})==='en'"))
     await shot(ap,"t4_admin_en.png"); await ap.click("[data-showorig]"); ok("admin can see the original",await ap.locator("p:has-text('Forno não aquece')").count()==1 and await ap.locator("p:has-text('[en]')").count()==0); await ap.click("[data-showorig]")
     txt=await ap.evaluate("jobText(S.cards.find(c=>c.customer==='Padaria Beira'))"); ok("WhatsApp text and PDFs use the company language (English)","[en] Trocámos a resistência" in txt,txt[:120])
     await ap.click("#editOne"); ok("admin edits the English version",await ap.input_value("#f_fault")=="[en] Forno não aquece"); await ap.fill("#f_notes","Customer happy"); await ap.click("#saveTop"); await ap.wait_for_selector("#pdfOne"); await synced(ap)
