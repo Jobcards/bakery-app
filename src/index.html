@@ -510,7 +510,6 @@ function formView(){
     <div class="section"><fieldset><legend>Job</legend>
       <div class="grid2"><label>Job no.<input id="f_jobNo" value="${esc(f.jobNo)}" required></label><label>Date<input id="f_date" type="date" value="${esc(f.date)}"></label></div>
       <div class="grid2"><label>Time in<input id="f_timeIn" type="time" value="${esc(f.timeIn)}"></label><label>Time out<input id="f_timeOut" type="time" value="${esc(f.timeOut)}"></label></div>
-      <label>Travel (km)<input id="f_km" type="number" inputmode="decimal" step="any" min="0" value="${esc(f.km||"")}" placeholder="Leave empty if travel is not charged"></label>
       <label>Service company<input id="f_serviceCo" value="${esc(f.serviceCo)}" placeholder="Company doing the work"></label>
       <div class="stack" style="gap:6px"><span class="lbl">Type of job</span><input type="hidden" id="f_jobType" value="${esc(f.jobType||"")}"><div class="chips wrap">${JOBTYPES.map(([k,l])=>`<button type="button" class="chip" data-tog="jobType:${k}" aria-pressed="${listOf(f.jobType).includes(k)}">${l}</button>`).join("")}</div></div>
       <div class="stack" style="gap:6px" ${deptOptions().length?"":"hidden"}><span class="lbl">Department</span><input type="hidden" id="f_dept" value="${esc(f.dept||"")}"><div class="chips wrap">${deptOptions().map(([k,l])=>`<button type="button" class="chip" data-tog="dept:${esc(encodeURIComponent(k))}" aria-pressed="${listOf(f.dept).includes(k)}">${esc(l)}</button>`).join("")}</div></div>
@@ -520,6 +519,9 @@ function formView(){
       <label>Customer / bakery<input id="f_customer" list="custList" autocomplete="off" value="${esc(f.customer)}" placeholder="e.g. store or bakery name"><datalist id="custList">${[...new Set(S.customers.map(c=>c.name))].map(n=>`<option value="${esc(n)}">`).join("")}</datalist></label>
       <div class="grid2 stack-sm"><label>Store / branch<input id="f_site" list="siteList" autocomplete="off" value="${esc(f.site)}"><datalist id="siteList"></datalist></label><label>Site contact<input id="f_contact" value="${esc(f.contact)}" placeholder="Name and number"></label></div>
       <label>Order / ref no.<input id="f_custRef" value="${esc(f.custRef)}"></label>
+    </fieldset></div>
+    <div class="section"><fieldset><legend>Travel</legend><div id="kmBox" class="stack" style="gap:10px"></div>
+      <label id="kmLbl">Distance travelled (km)<input id="f_km" type="number" inputmode="decimal" step="any" min="0" value="${esc(f.km||"")}" placeholder="Total km for this job"></label>
     </fieldset></div>
     <div class="section" ${usesMachines()?"":"hidden"}><fieldset><legend>Equipment</legend>
       <div id="machBox" class="stack" style="gap:6px"></div>
@@ -713,6 +715,7 @@ document.addEventListener("click",e=>{
   if(t.dataset.addline&&S.form){const L=TPL[S.form.tpl].sections.find(x=>x.lines?.k===t.dataset.addline).lines,box=document.querySelector(`[data-lines="${L.k}"]`);if(!box)return;const i=+box.dataset.n;
     const row=document.createElement("div");row.className="tlrow";row.innerHTML=L.cols.map(([k,l,ty])=>`<input class="${ty?"narrow":""}" id="ln_${L.k.replace(".","_")}_${i}_${k}" ${ty?`inputmode="decimal"`:""} aria-label="${esc(l)}">`).join("");
     t.parentElement.before(row);box.dataset.n=i+1;row.querySelector("input")?.focus();return}
+  if(t.dataset.km){kmBox(formStore(),t.dataset.km);if(t.dataset.km==="custom")$("#f_km").focus();return}
   if(t.dataset.status){$("#f_status").value=t.dataset.status;document.querySelectorAll("[data-status]").forEach(b=>b.setAttribute("aria-pressed",b===t));return}
   if(t.id==="signClear"){clearPad();return}
   if(t.id==="signAgain"){signAgain();return}
@@ -810,12 +813,12 @@ document.addEventListener("change",e=>{
   if(id==="r_from"||id==="r_to"||id==="r_tech"){S.rep[id.slice(2)]=e.target.value;render()}
 });
 document.addEventListener("submit",e=>{e.preventDefault();if(e.target.id==="partForm")savePart();else if(e.target.id==="jobForm")saveCard();else if(e.target.id==="setForm")saveSettings();else if(e.target.id==="loginForm")doLogin();else if(e.target.id==="devResetForm")doDevReset();else if(e.target.id==="forgotForm")askNewPassword();else if(e.target.id==="setupForm")doSetup();else if(e.target.id==="teamForm")saveTeam();else if(e.target.id==="invForm")saveInvoice();else if(e.target.id==="coForm")saveCompany();
-  else if(e.target.id==="addCustForm"){const v=id=>$("#"+id).value;saveStore(v("nc_name"),v("nc_site"),v("nc_addr"),v("nc_contact")).then(k=>{if(k){S.addCust=false;toast("Customer saved");S.custGroup=k;S.view=S.customers.filter(c=>slug(c.name)===k).length>0?"custgroup":"cust";render()}}).catch(()=>toast("Couldn't save. Try again"))}
+  else if(e.target.id==="addCustForm"){const v=id=>$("#"+id).value;saveStore(v("nc_name"),v("nc_site"),v("nc_addr"),v("nc_contact"),v("nc_km")).then(k=>{if(k){S.addCust=false;toast("Customer saved");S.custGroup=k;S.view=S.customers.filter(c=>slug(c.name)===k).length>0?"custgroup":"cust";render()}}).catch(()=>toast("Couldn't save. Try again"))}
   else if(e.target.id==="custEditForm"){const c=S.customers.find(x=>x.id===S.custId),v=id=>$("#"+id).value;if(!v("ce_name").trim()){toast("Type the customer name");return}
-    if(c)moveStore(c,v("ce_name"),v("ce_site"),{address:v("ce_addr").trim(),contact:v("ce_contact").trim()}).then(nid=>{S.custId=nid;S.custEdit=false;toast("Saved");render()}).catch(err=>toast(err?.msg||"Couldn't save. Try again"))}
+    if(c)moveStore(c,v("ce_name"),v("ce_site"),{address:v("ce_addr").trim(),contact:v("ce_contact").trim(),km:+v("ce_km")||""}).then(nid=>{S.custId=nid;S.custEdit=false;toast("Saved");render()}).catch(err=>toast(err?.msg||"Couldn't save. Try again"))}
   else if(e.target.id==="grpEditForm"){const g=custGroups().find(x=>x.key===S.custGroup),nm=$("#ge_name").value.trim();if(!nm){toast("Type the customer name");return}
     if(g)(async()=>{for(const c of g.stores)await moveStore(c,nm,c.site||"",{});S.custGroup=slug(nm);S.grpEdit=false;toast("Renamed");render()})().catch(err=>toast(err?.msg||"Couldn't save. Try again"))}
-  else if(e.target.id==="addStoreForm"){const g=custGroups().find(x=>x.key===S.custGroup),v=id=>$("#"+id).value;if(g)saveStore(g.name,v("ns_site"),v("ns_addr"),v("ns_contact")).then(k=>{if(k){S.addStore=false;toast("Store added");render()}}).catch(()=>toast("Couldn't save. Try again"))}else if(e.target.id==="rateForm")saveRates().catch(()=>toast("Couldn't save. Try again"));else if(e.target.id==="billSetForm")saveBillSettings().catch(()=>toast("Couldn't save. Try again"))});
+  else if(e.target.id==="addStoreForm"){const g=custGroups().find(x=>x.key===S.custGroup),v=id=>$("#"+id).value;if(g)saveStore(g.name,v("ns_site"),v("ns_addr"),v("ns_contact"),v("ns_km")).then(k=>{if(k){S.addStore=false;toast("Store added");render()}}).catch(()=>toast("Couldn't save. Try again"))}else if(e.target.id==="rateForm")saveRates().catch(()=>toast("Couldn't save. Try again"));else if(e.target.id==="billSetForm")saveBillSettings().catch(()=>toast("Couldn't save. Try again"))});
 
 /* ---------- form ---------- */
 const FIELD_NAMES={jobType:"job type",dept:"department",partsNeeded:"parts needed",km:"km",signName:"signed by",serviceCo:"service company",jobNo:"job number",date:"date",timeIn:"time in",timeOut:"time out",customer:"customer",site:"site",contact:"contact",custRef:"order no.",equipment:"equipment",model:"model",serial:"serial",fault:"fault",work:"work done",parts:"parts",notes:"notes"};
@@ -1647,6 +1650,7 @@ function custListView(){
       <label>First store / branch<input id="nc_site" placeholder="e.g. Empangeni, or Main"></label>
       <label>Address<input id="nc_addr" placeholder="Street, town"></label>
       <label>Contact<input id="nc_contact" placeholder="Name and number"></label>
+      ${kmField("nc_km")}
       <div class="row"><button class="btn" type="button" id="addCustCancel">Cancel</button><button class="btn primary" type="submit" id="addCustSave">Save customer</button></div></form>`;
   else if(!S.customers.length)body=`<div class="empty"><h2>No customers yet</h2><p>Add a customer and its stores, or save a job card and the customer, store and machine are kept here for next time.</p></div>`;
   else if(!groups.length)body=`<div class="empty"><p>No customers match this search.</p></div>`;
@@ -1665,7 +1669,7 @@ function custGroupView(){
     ${isAdmin&&!S.addStore?(S.grpEdit?`<form id="grpEditForm" class="section stack" novalidate><label>Customer name<input id="ge_name" value="${esc(g.name)}"></label><div class="row"><button class="btn" type="button" id="grpEditCancel">Cancel</button><button class="btn primary" type="submit" id="grpEditSave">Save</button></div></form>`
       :`<div class="row"><button class="btn icon-btn" id="grpEdit" type="button">${ic("edit")}Rename</button>${S.grpDel===g.key?`<button class="btn icon-btn danger" id="grpDelYes" type="button">Delete ${esc(g.name)} and all ${g.stores.length} stores</button><button class="btn" id="grpDelNo" type="button">Keep</button>`:`<button class="btn icon-btn danger" id="grpDel" type="button">Delete customer</button>`}</div>`):""}
     ${S.addStore?`<form id="addStoreForm" class="section stack" novalidate><b>New store for ${esc(g.name)}</b>
-      <label>Store / branch<input id="ns_site" placeholder="e.g. Richards Bay, Store 017"></label><label>Address<input id="ns_addr" placeholder="Street, town"></label><label>Contact<input id="ns_contact" placeholder="Name and number"></label>
+      <label>Store / branch<input id="ns_site" placeholder="e.g. Richards Bay, Store 017"></label><label>Address<input id="ns_addr" placeholder="Street, town"></label><label>Contact<input id="ns_contact" placeholder="Name and number"></label>${kmField("ns_km")}
       <div class="row"><button class="btn" type="button" id="addStoreCancel">Cancel</button><button class="btn primary" type="submit" id="addStoreSave">Save store</button></div></form>`:canWrite?`<div class="actions"><button class="btn primary" id="addStore" type="button">${ic("plus")}Add a store</button></div>`:""}
     ${g.stores.map(c=>{const j=custJobs(c).length,n=(c.machines||[]).length;return `<button type="button" class="card cust" data-cust="${esc(c.id)}"><span class="t">${esc(c.site||"Main")}</span><span class="jn">${j} job card${j===1?"":"s"}</span><span class="s">${esc(c.address||"")}</span><span class="m">${usesMachines()?`<span>${n} machine${n===1?"":"s"}</span>`:""}${c.contact?`<span>${ic("person")}${esc(c.contact)}</span>`:""}</span></button>`}).join("")}
     ${ratesSection(g.name)}</div>`;
@@ -1700,11 +1704,11 @@ async function saveRates(){
   for(const c of st)await db.doc("customers/"+c.id).update({rates,updatedAt:Date.now()});S.rateEdit=null;toast("Rates saved");render();
 }
 async function delStores(list){for(const c of list)await db.doc("customers/"+c.id).delete()}
-async function saveStore(name,site,addr,contact){
+async function saveStore(name,site,addr,contact,km){
   name=name.trim();site=site.trim();if(!name){toast("Type the customer name");return false}
   const id=custId(name,site);if(S.customers.find(c=>c.id===id)){toast("That store is already there");return false}
   const same=S.customers.find(c=>slug(c.name)===slug(name));if(same)name=same.name; // keep one spelling per customer
-  await db.doc("customers/"+id).set({name,site,address:addr.trim(),contact:contact.trim(),machines:[],...(same?.rates?{rates:same.rates}:{}),createdAt:Date.now(),updatedAt:Date.now()});return slug(name)
+  await db.doc("customers/"+id).set({name,site,address:addr.trim(),contact:contact.trim(),km:+km||"",machines:[],...(same?.rates?{rates:same.rates}:{}),createdAt:Date.now(),updatedAt:Date.now()});return slug(name)
 }
 function customerView(){
   const c=S.customers.find(x=>x.id===S.custId);
@@ -1712,10 +1716,10 @@ function customerView(){
   const jobs=custJobs(c),ms=c.machines||[],many=S.customers.filter(x=>slug(x.name)===slug(c.name)).length>1;
   return `<div class="stack detail">
     <div class="jobhead"><div class="top"><button class="btn icon-btn back" ${many?`data-custg="${esc(slug(c.name))}"`:`data-go="cust"`} type="button">${ic("back")}${many?esc(c.name):"Customers"}</button></div>
-      <h2>${esc(c.name)}</h2>${c.site?`<span class="site">${esc(c.site)}</span>`:""}${c.address?`<span class="jn">${esc(c.address)}</span>`:""}${c.contact?`<span class="jn">${esc(c.contact)}</span>`:""}</div>
+      <h2>${esc(c.name)}</h2>${c.site?`<span class="site">${esc(c.site)}</span>`:""}${c.address?`<span class="jn">${esc(c.address)}</span>`:""}${c.contact?`<span class="jn">${esc(c.contact)}</span>`:""}${+c.km?`<span class="jn">${esc(c.km)} km there and back</span>`:""}</div>
     ${S.custEdit?`<form id="custEditForm" class="section stack" novalidate><b>Edit</b>
       <label>Customer name<input id="ce_name" value="${esc(c.name)}"></label><label>Store / branch<input id="ce_site" value="${esc(c.site||"")}"></label>
-      <label>Address<input id="ce_addr" value="${esc(c.address||"")}"></label><label>Contact<input id="ce_contact" value="${esc(c.contact||"")}"></label>
+      <label>Address<input id="ce_addr" value="${esc(c.address||"")}"></label><label>Contact<input id="ce_contact" value="${esc(c.contact||"")}"></label>${kmField("ce_km",c.km)}
       <div class="row"><button class="btn" type="button" id="custEditCancel">Cancel</button><button class="btn primary" type="submit" id="custEditSave">Save</button></div></form>`:""}
     ${canWrite&&!S.custEdit?`<div class="actions"><button class="btn primary" id="newHere" type="button">New job card here</button>${isAdmin?`<button class="btn icon-btn" id="custEdit" type="button">${ic("edit")}Edit</button>${S.custDel===c.id?`<button class="btn icon-btn danger" id="custDelYes" type="button">Delete ${esc(c.site||c.name)}</button><button class="btn" id="custDelNo" type="button">Keep</button>`:`<button class="btn icon-btn danger" id="custDel" type="button">Delete</button>`}`:""}</div>`:""}
     ${S.custDel===c.id?`<p class="hint warn">This removes the ${many?"store":"customer"} and its machine list. Job cards already done stay as they are.</p>`:""}
@@ -1732,6 +1736,21 @@ async function removeMachine(i){
   const c=S.customers.find(x=>x.id===S.custId);if(!c)return;const ms=(c.machines||[]).filter((_,k)=>k!==i);
   try{await db.doc("customers/"+c.id).update({machines:ms,updatedAt:Date.now()});toast("Machine removed from this customer")}catch(_){toast("Couldn't remove the machine")}
 }
+/* travel on a job card: the distance saved on the store, a distance typed in (sundry customers), or none.
+   A new card takes the store's distance by itself; a card that was saved before keeps what it had. */
+const kmField=(id,v)=>`<label>Travel distance (km, there and back)<input id="${id}" type="number" inputmode="decimal" step="any" min="0" value="${esc(v||"")}" placeholder="e.g. 42. Fills in on job cards for this store"></label>`;
+function kmBox(cur,pick){
+  const box=$("#kmBox"),inp=$("#f_km"),f=S.form;if(!box||!inp||!f)return;const pre=+cur?.km||0;
+  if(pick)f._km=pick;
+  else if(!f._km)f._km=+inp.value?(pre&&+inp.value===pre?"store":"custom"):f.id?"none":pre?"store":"";
+  else if(f._km==="store"&&!pre){f._km="";inp.value=""}
+  if(!f._km&&pre)f._km="store";
+  if(f._km==="store")inp.value=pre;else if(f._km==="none"||(pick==="custom"&&+inp.value===pre))inp.value="";
+  const on=f._km||(pre?"store":"custom"),chip=(k,l)=>`<button type="button" class="chip" data-km="${k}" aria-pressed="${on===k}">${l}</button>`;
+  box.innerHTML=`<div class="chips wrap">${pre?chip("store",`Store distance: ${pre} km`):""}${chip("custom","Custom distance")}${chip("none","No travel")}</div>${!pre&&cur&&on==="custom"?`<p class="hint">No distance is saved for this store yet. Type it here for this job.</p>`:""}`;
+  $("#kmLbl").hidden=on!=="custom";
+}
+const formStore=()=>{const n=$("#f_customer")?.value.trim();return n?S.customers.find(c=>c.id===custId(n,$("#f_site")?.value||"")):null};
 /* form helpers: suggest sites, fill the contact, and offer this site's machines */
 function custAssist(fill){
   const nmEl=$("#f_customer");if(!nmEl)return;const nm=nmEl.value.trim();
@@ -1740,7 +1759,7 @@ function custAssist(fill){
   const siteEl=$("#f_site");if(fill&&siteEl&&same.length===1&&!siteEl.value.trim()&&same[0].site)siteEl.value=same[0].site;
   const cur=nm?S.customers.find(c=>c.id===custId(nm,siteEl?.value||"")):null;
   if(fill&&cur?.contact&&$("#f_contact")&&!$("#f_contact").value.trim())$("#f_contact").value=cur.contact;
-  S.formMach=cur?.machines||[];const box=$("#machBox");
+  kmBox(cur);S.formMach=cur?.machines||[];const box=$("#machBox");
   if(box){box.innerHTML=S.formMach.length?`<span class="hint">Machines logged at this site. Tap one to fill it in.</span><div class="chips wrap">${S.formMach.map((m,i)=>`<button type="button" class="chip" data-mach="${i}">${m.photo?.id?`<img class="chipimg" ${imgSrc(m.photo.id)} alt="">`:""}${esc(machLabel(m))}</button>`).join("")}</div>`:"";hydrate()}
 }
 function pickMachine(i){const m=(S.formMach||[])[i];if(!m)return;$("#f_equipment").value=m.equipment||"";$("#f_model").value=m.model||"";$("#f_serial").value=m.serial||"";
