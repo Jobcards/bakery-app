@@ -26,7 +26,7 @@ window.I18N = {
       // sync and updates
       "Synced": "Sincronizado", "Syncing…": "A sincronizar…", "Offline · saved on phone": "Sem rede · guardado no telemóvel", "Everything is synced": "Está tudo sincronizado",
       "Sync now": "Sincronizar agora", "Syncs": "Sincroniza", "Phone to phone, no server": "Entre telemóveis, sem servidor", "Waiting to sync": "Por sincronizar",
-      "App version": "Versão da aplicação", "Check for updates": "Procurar actualizações", "You have the latest version": "Tem a versão mais recente",
+      "App version": "Versão da aplicação", "Check for updates": "Procurar actualizações", "An update is downloading. It loads by itself": "Está a descarregar uma actualização. Abre sozinha", "You have the latest version": "Tem a versão mais recente",
       "An app update is ready.": "Há uma actualização da aplicação pronta.", "Update now": "Actualizar agora", "Updating the app…": "A actualizar a aplicação…",
       "The update didn't download. Try again later": "A actualização não foi descarregada. Tente mais tarde",
       "Couldn't check. Check the internet connection": "Não foi possível verificar. Verifique a ligação à internet", "Updates come through the phone app": "As actualizações chegam pela aplicação do telemóvel",

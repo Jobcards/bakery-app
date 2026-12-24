@@ -62,6 +62,16 @@ async def main():
     ok("developer signs in again with the same password and sees the companies",True)
     await dev.evaluate("window.onUpdate({type:'apk',version:'1.0.99',url:'about:blank'})"); ok("app shows the new-version banner",await dev.locator("#updBar:not([hidden]) >> text=1.0.99").count()==1)
     await dev.evaluate("document.querySelector('#updBar').hidden=true")
+    # phones update by themselves (the phone parts are stood in for here)
+    uctx,up=await page(b); await up.wait_for_selector("#l_user"); await up.clock.install()
+    await up.evaluate("""()=>{window.__n=0;window.__applied=0;window.__r='offline';Native.isNative=()=>true;clearInterval(0);
+      Updater.check=async()=>{__n++;if(__r==='web')onUpdate({type:'web',build:999});return __r};Updater.apply=async()=>{__applied++;return true};
+      setInterval(()=>{if(!tryUpdate())checkUpdates()},5000);nextCheck=0;checkUpdates()}""")
+    ok("update check runs",await up.evaluate("__n")==1); await up.clock.run_for(66000); ok("no signal: tries again within a minute or so",await up.evaluate("__n")==2)
+    await up.evaluate("__r='current';nextCheck=0;checkUpdates()"); n=await up.evaluate("__n"); await up.clock.run_for(10*60000); a=await up.evaluate("__n"); await up.clock.run_for(6*60000); ok("while open it checks every 15 minutes",a==n and await up.evaluate("__n")==n+1)
+    await up.evaluate("nextCheck=0;__r='web'"); await up.fill("#l_user","someone"); await up.clock.run_for(20000)
+    ok("busy typing: the banner offers the update and nothing is interrupted",await up.locator("#updBar:not([hidden]) #updNow").count()==1 and await up.evaluate("__applied")==0 and await up.input_value("#l_user")=="someone"); await shot(up,"u1_banner.png")
+    await up.fill("#l_user",""); await up.evaluate("document.activeElement.blur()"); await up.clock.run_for(30000); ok("once nobody is busy it updates by itself",await up.evaluate("__applied")==1); await uctx.close()
     actx,admin=await page(b)
     await login(admin,"zspadmin","zsp-1234"); await admin.wait_for_selector("#tabTeam:not([hidden])",timeout=30000); await admin.wait_for_function("document.querySelector('#coName').textContent==='Zululand Service Providers'",timeout=20000)
     ok("company admin signs in and sees their own company name",True)

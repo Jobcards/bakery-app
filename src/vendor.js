@@ -58,9 +58,10 @@ const bufToB64 = (buf) => { const b = new Uint8Array(buf); let s = ""; for (let 
 const thisBuild = () => String(window.APP_BUILD || 0);
 let busy = false;
 
-async function fetchWithTimeout(url, ms) {
+/* the time limit covers the whole download: a phone that loses signal halfway must give up and try again, not hang */
+async function fetchWithTimeout(url, ms, as) {
   const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
-  try { return await fetch(url, { cache: "no-store", signal: c.signal }); } finally { clearTimeout(t); }
+  try { const r = await fetch(url, { cache: "no-store", signal: c.signal }); return r.ok ? await r[as]() : null; } finally { clearTimeout(t); }
 }
 
 // Which version of the app this is: the Macadams one (com.bakerytech.jobcards) or the general Job Cards one (…general).
@@ -85,7 +86,7 @@ window.Updater = {
     try {
       let u;
       for (const base of UPDATE_URLS) {
-        try { const r = await fetchWithTimeout(base + "update.json?t=" + Date.now(), 15000); if (!r.ok) continue; u = await r.json(); UPDATE_URL = base; break; }
+        try { const j = await fetchWithTimeout(base + "update.json?t=" + Date.now(), 15000, "json"); if (!j) continue; u = j; UPDATE_URL = base; break; }
         catch (_) {}
       }
       if (!u) return "offline";
@@ -98,13 +99,17 @@ window.Updater = {
       const pending = JSON.parse(lsGet("upd.pending") || "null");
       if (pending && pending.build === web) { window.onUpdate && window.onUpdate({ type: "web", build: web }); return "web"; }
       const dir = "www-" + web;
+      let part = null; try { part = JSON.parse(lsGet("upd.part") || "null"); } catch (_) {}
+      if (!part || part.build !== web) part = { build: web, done: [] }; // carry on where a broken-off download stopped
       for (const f of u.files || []) {
-        const r = await fetchWithTimeout(UPDATE_URL + "web/" + f + "?b=" + web, 60000);
-        if (!r.ok) throw new Error("download failed: " + f);
-        await Filesystem.writeFile({ path: dir + "/" + f, data: bufToB64(await r.arrayBuffer()), directory: Directory.Data, recursive: true });
+        if (part.done.includes(f)) { try { await Filesystem.stat({ path: dir + "/" + f, directory: Directory.Data }); continue; } catch (_) {} }
+        const b = await fetchWithTimeout(UPDATE_URL + "web/" + f + "?b=" + web, 120000, "arrayBuffer");
+        if (!b) throw new Error("download failed: " + f);
+        await Filesystem.writeFile({ path: dir + "/" + f, data: bufToB64(b), directory: Directory.Data, recursive: true });
+        part.done.push(f); lsSet("upd.part", JSON.stringify(part));
       }
       const { uri } = await Filesystem.getUri({ path: dir, directory: Directory.Data });
-      lsSet("upd.pending", JSON.stringify({ build: web, path: decodeURIComponent(uri.replace(/^file:\/\//, "")) }));
+      lsSet("upd.part", ""); lsSet("upd.pending", JSON.stringify({ build: web, path: decodeURIComponent(uri.replace(/^file:\/\//, "")) }));
       window.onUpdate && window.onUpdate({ type: "web", build: web });
       return "web";
     } catch (e) { console.warn("update", e); return "error"; }
@@ -123,7 +128,7 @@ window.Updater = {
     if (!Capacitor.isNativePlatform()) return;
     if (lsGet("upd.try") === thisBuild()) { await WebView.persistServerBasePath(); lsSet("upd.try", ""); lsSet("upd.good", thisBuild()); }
     try {
-      const keep = "www-" + thisBuild(), p = JSON.parse(lsGet("upd.pending") || "null"), keep2 = p ? "www-" + p.build : "";
+      const keep = "www-" + thisBuild(), p = JSON.parse(lsGet("upd.pending") || lsGet("upd.part") || "null"), keep2 = p ? "www-" + p.build : "";
       const { files } = await Filesystem.readdir({ path: "", directory: Directory.Data });
       for (const f of files) { const n = f.name || f; if (/^www-\d+$/.test(n) && n !== keep && n !== keep2) await Filesystem.rmdir({ path: n, directory: Directory.Data, recursive: true }).catch(() => {}); }
     } catch (_) {}
@@ -131,7 +136,7 @@ window.Updater = {
 };
 
 if (Capacitor.isNativePlatform()) {
-  // a version that was switched to but never opened properly is skipped from now on
+  // a version that was switched to but never opened properly gets one more try (the app may just have been closed quickly), then is skipped
   const tried = lsGet("upd.try");
-  if (tried && tried !== thisBuild()) { lsSet("upd.bad", tried); lsSet("upd.try", ""); }
+  if (tried && tried !== thisBuild()) { if (lsGet("upd.once") === tried) lsSet("upd.bad", tried); else lsSet("upd.once", tried); lsSet("upd.try", ""); }
 }

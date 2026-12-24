@@ -3114,23 +3114,40 @@ function startData(){
 /* ---------- app updates (see vendor.js) ---------- */
 const U=()=>window.Native?.isNative()&&window.Updater;
 applyLook();
-const isIdle=()=>["list","login","wait","dev","cust","reports","inv","van"].includes(S.view)&&!S.pick&&!S.partForm&&!S.teamForm&&!S.coForm&&!S.invForm&&!S.form;
+const isIdle=()=>["list","login","wait","dev","cust","customer","custgroup","reports","inv","invview","quoview","van","stocklog","detail","team","techprof"].includes(S.view)
+  &&!S.pick&&!S.partForm&&!S.teamForm&&!S.coForm&&!S.invForm&&!S.form&&!S.profEdit&&!S.addCust&&!S.addStore&&!S.grpEdit&&!S.custEdit&&!S.rateEdit&&!S.billSet&&!S.trBusy
+  &&!($("#nt_text")?.value||"").trim()&&!(S.view==="login"&&($("#l_user")?.value||$("#l_pass")?.value||S.loginMode))&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||"");
 function updBar(html){const b=$("#updBar");if(!b)return;b.innerHTML=html||"";b.hidden=!html}
 window.onFlavor=()=>{try{setLogo();render()}catch(_){}};
 window.onUpdate=info=>{
   if(info.type==="store"){S.apkUrl=info.url;updBar(`<div class="updbar"><span>A new version of the app (${esc(info.version||"")}) is in Google Play.</span><button class="btn icon-btn" id="updApk" type="button">Update</button></div>`);return}
   if(info.type==="apk"){S.apkUrl=info.url;updBar(`<div class="updbar"><span>A new version of the app (${esc(info.version||"")}) is ready to install.</span><button class="btn icon-btn" id="updApk" type="button">Download</button></div>`);return}
-  if(isIdle()){toast("Updating the app…");setTimeout(()=>U()&&Updater.apply(),900)}
-  else updBar(`<div class="updbar"><span>An app update is ready.</span><button class="btn icon-btn" id="updNow" type="button">Update now</button></div>`);
+  S.updReady=true;if(tryUpdate())return;
+  updBar(`<div class="updbar"><span>An app update is ready.</span><button class="btn icon-btn" id="updNow" type="button">Update now</button></div>`);
 };
-let lastCheck=0;
-function checkUpdates(){if(!U()||Date.now()-lastCheck<6*3600e3)return;lastCheck=Date.now();Updater.check().catch(()=>{})}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkUpdates()});
+/* Phones update by themselves: they look for a new version when the app opens, each time it comes back on screen, when
+   signal returns, and every 15 minutes while it's open. A new version loads as soon as nobody is busy on the phone
+   (never while something is being filled in); until then the bar at the top offers Update now. */
+let nextCheck=0,lastCheckAt=0,lastTouch=0,updBusy=false;
+for(const ev of ["pointerdown","keydown","input","scroll"])document.addEventListener(ev,()=>{lastTouch=Date.now()},{capture:true,passive:true});
+function tryUpdate(){
+  if(updBusy)return true;if(!S.updReady||!U()||document.visibilityState!=="visible"||!isIdle()||Date.now()-lastTouch<15000)return false;
+  updBusy=true;updBar("");toast("Updating the app…");
+  setTimeout(async()=>{let ok=false;try{if(isIdle())ok=await Updater.apply()}catch(_){}if(!ok){updBusy=false;S.updReady=false}},900);return true;
+}
+async function checkUpdates(){
+  if(!U()||document.visibilityState!=="visible"||Date.now()<nextCheck)return;lastCheckAt=Date.now();nextCheck=lastCheckAt+60000; // no signal or a broken download: again in a minute
+  let r;try{r=await Updater.check()}catch(_){r="error"}
+  if(["current","web","apk"].includes(r))nextCheck=Date.now()+15*60000;
+}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")return;if(Date.now()-lastCheckAt>60000)nextCheck=0;if(!tryUpdate())checkUpdates()});
+window.addEventListener("online",()=>{nextCheck=0;checkUpdates()});
+setInterval(()=>{if(!tryUpdate())checkUpdates()},5000);
 async function checkUpdatesNow(btn){
   if(!U()){toast("Updates come through the phone app");return}
-  btn.disabled=true;btn.textContent="Checking…";lastCheck=Date.now();
+  btn.disabled=true;btn.textContent="Checking…";lastTouch=0;
   const r=await Updater.check();btn.disabled=false;btn.textContent="Check for updates";
-  if(r==="current")toast("You have the latest version");else if(r==="offline")toast("Couldn't check. Check the internet connection");else if(r==="error")toast("The update didn't download. Try again later");
+  if(r==="current")toast("You have the latest version");else if(r==="offline")toast("Couldn't check. Check the internet connection");else if(r==="error")toast("The update didn't download. Try again later");else if(r==="busy")toast("An update is downloading. It loads by itself");
 }
 async function boot(){
   pcDetect().then(()=>{if(ONPC&&profile)setTimeout(pcJoin,3000)});
