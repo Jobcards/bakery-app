@@ -115,7 +115,8 @@ main{padding-block:16px calc(var(--bar-h) + 110px + env(safe-area-inset-bottom,0
 .thumbs-mini img{width:48px;height:48px;object-fit:cover;border-radius:var(--r-sm);background:var(--bg)}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;font-weight:600;padding:3px 10px 3px 8px;border-radius:999px;white-space:nowrap;align-self:start}
 .pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
-.s-done{background:var(--ok-soft);color:var(--ok)} .s-follow{background:var(--warn-soft);color:var(--warn)} .s-parts{background:var(--wait-soft);color:var(--wait)} .s-open{background:var(--open-soft);color:var(--open)}
+.s-done{background:var(--ok-soft);color:var(--ok)} .s-follow{background:var(--warn-soft);color:var(--warn)} .s-parts{background:var(--wait-soft);color:var(--wait)} .s-open{background:var(--open-soft);color:var(--open)} .s-canc{background:var(--danger-soft);color:var(--danger)}
+.card.st-cancelled{border-left-color:var(--danger)}
 .mono{font-variant-numeric:tabular-nums;letter-spacing:.01em}
 
 .empty{background:var(--surface);border:1.5px dashed var(--line-2);border-radius:var(--r-lg);padding:32px 22px;text-align:center;color:var(--muted)}
@@ -349,7 +350,9 @@ const flavorFor=co=>co&&co.showMac===true?"macadams":"general";
 const PC_LINK="https://github.com/jobcards/bakery-app/releases/latest/download/JobCardsServerSetup.exe";
 const appLinkText=co=>`Install the ${flavorFor(co)==="general"?"Job Cards":"Workforce"} app for ${co.name||"your company"}.\n\nON AN ANDROID PHONE:\n${APK_LINK[flavorFor(co)]}\n1. Open the link in Chrome (in WhatsApp: tap the 3 dots, then Open in Chrome).\n2. Tap Download, then open the downloaded file.\n3. If the phone says it can't install unknown apps, tap Settings, switch on Allow from this source, then go back.\n4. Tap Install. If Play Protect warns you, tap More details, then Install anyway.\n\nON A WINDOWS PC (office):\n${PC_LINK}\n1. Download and open the file.\n2. If Windows says it protected your PC, click More info, then Run anyway.\n3. Click Install. Workforce opens by itself and gets a Workforce icon on the desktop.\n\nThen sign in with the username and password your admin gives you. iPhones are not supported.`;
 const coTitle=()=>signedOut()?(window.APP_FLAVOR==="macadams"?"Workforce":"Job Cards"):isDev?"Developer":(S.company.name||"Job cards");
-const STATUSES={open:{label:"Open",cls:"s-open"},waiting:{label:"Waiting",cls:"s-parts"},parts:{label:"Awaiting parts",cls:"s-parts"},hold:{label:"On hold",cls:"s-open"},quoted:{label:"Quote submitted",cls:"s-follow"},follow:{label:"Follow-up needed",cls:"s-follow"},done:{label:"Done",cls:"s-done"}};
+const STATUSES={open:{label:"Open",cls:"s-open"},waiting:{label:"Waiting",cls:"s-parts"},parts:{label:"Awaiting parts",cls:"s-parts"},hold:{label:"On hold",cls:"s-open"},quoted:{label:"Quote submitted",cls:"s-follow"},follow:{label:"Follow-up needed",cls:"s-follow"},done:{label:"Done",cls:"s-done"},cancelled:{label:"Cancelled",cls:"s-canc"}};
+/* Cancelled is never just picked from the list: it needs a reason and the supervisor's signature (cancelBox) */
+const PICK_ST=Object.entries(STATUSES).filter(([k])=>k!=="cancelled");
 /* filter buttons with how many there are of each */
 const catChips=(attr,cur,cats,count)=>`<div class="chips">${cats.map(([k,l])=>`<button type="button" class="chip" data-${attr}="${k}" aria-pressed="${cur===k}">${l} <span class="cnt">${count(k)}</span></button>`).join("")}</div>`;
 const EQUIP=["Rack oven","Deck oven","Convection oven","Combi oven (iCombi)","Pizza oven","Prover","Dough mixer","Confectionery mixer","Kneader","Moulder","Divider / rounder","Bread slicer","Cake slicer","Pastry sheeter","Doughnut fryer","Fryer","Biscuit machine","Water meter / chiller","Chicken griller","Griddle","Fridge","Freezer","Blast chiller","Counter / merchandiser","Slicer","Food waste disposer","Ice machine","Dishwasher"];
@@ -377,7 +380,7 @@ const TITLES={list:"Job cards",detail:"Job card",van:"Van stock",reports:"Report
 function dayLabel(d){if(!d)return "No date";if(d===today())return "Today";const y=new Date();y.setDate(y.getDate()-1);if(d===y.toLocaleDateString("en-CA"))return "Yesterday";return new Date(d+"T00:00").toLocaleDateString("en-ZA",{weekday:"short",day:"numeric",month:"short"})}
 function setTab(v){{const tv=$("#tabVan");if(tv&&tv.lastChild&&tv.lastChild.nodeType===3){const want=isAdmin?"Inventory":"Van stock";if(tv.lastChild.nodeValue!==want)tv.lastChild.nodeValue=want}}$("#tabList").setAttribute("aria-selected",v==="list"||v==="detail"||v==="form");$("#tabVan").setAttribute("aria-selected",v==="van"||v==="stocklog");$("#tabCust").setAttribute("aria-selected",v==="cust"||v==="customer"||v==="custgroup");$("#tabReports").setAttribute("aria-selected",v==="reports");$("#tabTeam").setAttribute("aria-selected",v==="team"||v==="techprof");$("#tabInv").setAttribute("aria-selected",["inv","invform","invview","quoview"].includes(v));$("#tabInv").hidden=!billOn();$("#tabInvLbl").textContent=billLabel();
   const bare=["login","who","wait"].includes(v);document.querySelector(".tabbar").hidden=bare||isDev;$("#settingsBtn").hidden=bare;$("#tabTeam").hidden=!isAdmin;$("#tabServer").hidden=!(isAdmin&&!isDev&&ONPC);$("#tabServer").setAttribute("aria-selected",v==="server")}
-function render(){
+function render(){if(S.cancelF&&S.view!=="detail")S.cancelF=null;
   setTab(S.view);
   $("#fab").hidden=S.view!=="list"||!canWrite;
   $("#coName").textContent=coTitle();setLogo();
@@ -385,7 +388,7 @@ function render(){
   const app=$("#app");
   if(S.view==="list")app.innerHTML=listView();
   else if(S.view==="van")app.innerHTML=vanView();
-  else if(S.view==="detail")app.innerHTML=detailView();
+  else if(S.view==="detail"){app.innerHTML=detailView();if(S.cancelF)setupPad()}
   else if(S.view==="reports")app.innerHTML=reportsView();
   else if(S.view==="settings")app.innerHTML=settingsView();
   else if(S.view==="form"){app.innerHTML=S.form?.tpl&&TPL[S.form.tpl]?tplFormView():formView();bindForm()}
@@ -447,8 +450,8 @@ function detailView(){
       <span class="jn">${esc(c.jobNo)}</span>
       <h2>${esc(c.customer||"No customer")}</h2>${c.site?`<span class="site">${esc(c.site)}</span>`:""}
     </div>
-    <div class="actions"><button class="btn primary" id="pdfOne" type="button">${ic("share")}Send PDF</button>${!window.Native?.isNative()||window.Native.canPrint?.()?`<button class="btn" id="printOne" type="button">${ic("print")}Print</button>`:""}<button class="btn" id="copyOne" type="button">${ic("share")}WhatsApp text</button>${canWrite?`<button class="btn" id="editOne" type="button">${ic("edit")}Edit</button>`:""}${quoOn()?(quoFor(c.id)?`<button class="btn" type="button" data-quo="${esc(quoFor(c.id).id)}">${ic("doc")}Quote ${esc(quoFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newquo="${esc(c.id)}">${ic("doc")}Create quote</button>`):""}${invOn()&&c.status==="done"?(invFor(c.id)?`<button class="btn" type="button" data-inv="${esc(invFor(c.id).id)}">${ic("doc")}Invoice ${esc(invFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newinv="${esc(c.id)}">${ic("doc")}Create invoice</button>`):""}</div>
-    ${canWrite?`<div class="section"><label>Status<select id="cardStatus">${Object.entries(STATUSES).map(([k,v])=>`<option value="${k}" ${(c.status||"open")===k?"selected":""}>${v.label}</option>`).join("")}</select></label></div>`:""}
+    <div class="actions"><button class="btn primary" id="pdfOne" type="button">${ic("share")}Send PDF</button>${!window.Native?.isNative()||window.Native.canPrint?.()?`<button class="btn" id="printOne" type="button">${ic("print")}Print</button>`:""}<button class="btn" id="copyOne" type="button">${ic("share")}WhatsApp text</button>${canWrite&&c.status!=="cancelled"?`<button class="btn" id="editOne" type="button">${ic("edit")}Edit</button>`:""}${quoOn()?(quoFor(c.id)?`<button class="btn" type="button" data-quo="${esc(quoFor(c.id).id)}">${ic("doc")}Quote ${esc(quoFor(c.id).no)}</button>`:c.status==="cancelled"?"":`<button class="btn" type="button" data-newquo="${esc(c.id)}">${ic("doc")}Create quote</button>`):""}${invOn()&&c.status==="done"?(invFor(c.id)?`<button class="btn" type="button" data-inv="${esc(invFor(c.id).id)}">${ic("doc")}Invoice ${esc(invFor(c.id).no)}</button>`:`<button class="btn" type="button" data-newinv="${esc(c.id)}">${ic("doc")}Create invoice</button>`):""}</div>
+    ${c.status==="cancelled"?cancelInfo(c):""}${canWrite&&c.status!=="cancelled"?`<div class="section"><label>Status<select id="cardStatus">${PICK_ST.map(([k,v])=>`<option value="${k}" ${(c.status||"open")===k?"selected":""}>${v.label}</option>`).join("")}</select></label></div>`:""}
     <div class="section"><dl class="kv">
       <dt>Date</dt><dd>${fmtDate(c.date)}</dd>
       ${c.jobType?`<dt>Type of job</dt><dd>${esc(labelsOf(c.jobType,JOBTYPES).join(", "))}</dd>`:""}
@@ -468,8 +471,47 @@ function detailView(){
     ${c.photos?.length?`<div class="section"><div class="block"><h3>Photos</h3></div><div class="gallery">${c.photos.map(p=>`<figure><img ${imgSrc(p.id)} alt="${esc(p.caption||"Job photo")}">${p.caption?`<figcaption>${esc(p.caption)}</figcaption>`:""}</figure>`).join("")}</div></div>`:""}
     ${c.signId||c.signName?`<div class="section stack"><div class="block"><h3>Customer sign-off</h3></div>${c.signId?`<div class="signbox"><img ${imgSrc(c.signId)} alt="Customer signature"></div>`:""}<p class="hint">${esc(c.signName||"")}${c.signedAt?`${c.signName?", ":""}signed ${new Date(c.signedAt).toLocaleDateString("en-GB")}`:""}</p></div>`:""}
     ${notesSection(c0)}
-    ${canWrite?(del||`<div><button class="btn danger" id="delAsk" type="button">Delete job card</button></div>`):""}
+    ${canWrite&&c.status!=="cancelled"?(S.cancelF?cancelBox(c0):`<div><button class="btn danger" id="cancelAsk" type="button">Cancel job</button></div>`):""}
+    ${isAdmin&&!S.cancelF?(del||`<div><button class="btn danger" id="delAsk" type="button">Delete job card</button></div>`):""}
   </div>`;
+}
+/* ---------- cancelling a job ----------
+   Technicians can't delete job cards. They cancel them: a reason, the supervisor's name and signature. The card stays,
+   marked Cancelled, and can't be edited; the admin can open it again. Parts picked on it go back to the van. */
+const cancelBox=c=>`<div class="confirm" id="cancelBox"><b>Cancel job ${esc(c.jobNo)}</b>
+    <label>Reason for cancelling<textarea id="cx_reason" placeholder="Why is this job cancelled?">${esc(S.cancelF.reason||"")}</textarea></label>
+    <label>Supervisor's name<input id="cx_name" value="${esc(S.cancelF.name||"")}" placeholder="Name and surname"></label>
+    <div class="signpad"><canvas id="signPad"></canvas><span id="signHint">Supervisor signs here with a finger</span></div>
+    ${c.partsUsed?.length?`<p class="hint">The parts picked on this job card go back to the van stock.</p>`:""}
+    <div class="row"><button class="btn icon-btn" id="signClear" type="button">Clear</button><button class="btn" id="cancelNo" type="button">Back</button><button class="btn danger" id="cancelYes" type="button">Cancel this job</button></div></div>`;
+const cancelInfo=c=>{const x=c.cancel||{};return `<div class="section stack" id="cancelInfo"><div class="block"><h3>Job cancelled</h3><p data-notr>${esc(x.reason||"")}</p></div>
+    ${x.signId?`<div class="signbox"><img ${imgSrc(x.signId)} alt="Supervisor's signature"></div>`:""}<p class="hint"><span>Supervisor</span>: ${esc(x.name||"")}${x.at?`, ${esc(new Date(x.at).toLocaleString("en-GB",{dateStyle:"short",timeStyle:"short"}))}`:""}${x.by?` · ${esc(x.by)}`:""}</p>
+    ${isAdmin?`<div><button class="btn" id="cancelUndo" type="button">Open this job again</button></div>`:""}</div>`};
+async function cancelJob(btn){
+  const c=S.cards.find(x=>x.id===S.detailId),f=S.cancelF;if(!c||!f||c.status==="cancelled")return;
+  f.reason=$("#cx_reason").value.trim();f.name=$("#cx_name").value.trim();
+  if(!f.reason){toast("Type the reason for cancelling");$("#cx_reason").focus();return}
+  if(!f.name){toast("Type the supervisor's name");$("#cx_name").focus();return}
+  if(!f._signed){toast("The supervisor must sign first");return}
+  btn.disabled=true;let sg;try{const blob=await new Promise(r=>$("#signPad").toBlob(r,"image/png"));sg=await assets.upload(blob)}catch(_){toast("Couldn't save the signature. Try again");btn.disabled=false;return}
+  try{await db.doc("jobcards/"+c.id).update({status:"cancelled",cancel:{reason:f.reason,name:f.name,signId:sg.id,at:Date.now(),by:S.myName||"",was:c.status||"open"},updatedAt:Date.now()});
+    if(c.partsUsed?.length)await applyStock(c.techId,c.partsUsed,[]);
+    bb("status",`${[c.jobNo,c.customer].filter(Boolean).join(" · ")}: ${(STATUSES[c.status]||STATUSES.open).label} → Cancelled`,c.jobNo||"");S.cancelF=null;toast("Job cancelled");render()}
+  catch(_){toast("Couldn't save. Try again");btn.disabled=false}
+}
+async function cancelUndo(btn){
+  const c=S.cards.find(x=>x.id===S.detailId);if(!isAdmin||!c||c.status!=="cancelled")return;btn.disabled=true;const st=c.cancel?.was;
+  try{await db.doc("jobcards/"+c.id).update({status:st&&st!=="cancelled"&&STATUSES[st]?st:"open",cancel:null,updatedAt:Date.now()});if(c.partsUsed?.length)await applyStock(c.techId,[],c.partsUsed);
+    bb("status",`${[c.jobNo,c.customer].filter(Boolean).join(" · ")}: Cancelled → opened again`,c.jobNo||"");toast("Job is open again");render()}
+  catch(_){toast("Couldn't save. Try again");btn.disabled=false}
+}
+/* the same on the PDF: a block near the top with the reason and the supervisor's signature */
+async function pdfCancel(doc,c,y,m){
+  if(c.status!=="cancelled")return y;const x=c.cancel||{};let sig=null;if(x.signId){try{sig=await imgData(await blobUrl(x.signId))}catch(_){}}
+  doc.autoTable({startY:y+1.5,theme:"grid",margin:{left:m,right:m,bottom:14},styles:{fontSize:9,cellPadding:1.8,textColor:INK,lineColor:[178,34,34],lineWidth:0.3,valign:"middle"},headStyles:{fillColor:[178,34,34],textColor:255,fontStyle:"bold"},
+    head:[[{content:"JOB CANCELLED",colSpan:2}]],body:[["Reason",x.reason||""],["Supervisor",[x.name,x.at?fmtDate(new Date(x.at).toLocaleDateString("en-CA")):""].filter(Boolean).join(", ")],["Signature",{content:"",styles:{minCellHeight:14}}]],columnStyles:{0:{cellWidth:30,fontStyle:"bold"}},
+    didDrawCell:d=>{if(sig&&d.section==="body"&&d.row.index===2&&d.column.index===1){const h=12,w=Math.min(h*sig.w/sig.h,50);doc.addImage(sig.data,"JPEG",d.cell.x+2,d.cell.y+1,w,w*sig.h/sig.w)}}});
+  return doc.lastAutoTable.finalY;
 }
 /* ---------- the office's comments on a job card ----------
    Kept apart from the job card itself, so a technician editing the card can't overwrite them.
@@ -499,7 +541,7 @@ async function removeNote(ref){
   try{await db.doc((pub?"cardnotes/":"officenotes/")+c.id).set({techId:c.techId||"",list:cur.filter(n=>n.id!==id),updatedAt:Date.now()});toast("Comment removed")}catch(_){toast("Couldn't save. Try again")}
 }
 async function setCardStatus(id,status){
-  const c=S.cards.find(x=>x.id===id);if(!c||(c.status||"open")===status)return;
+  const c=S.cards.find(x=>x.id===id);if(!c||(c.status||"open")===status||c.status==="cancelled"||status==="cancelled")return;
   try{await db.doc("jobcards/"+id).update({status,updatedAt:Date.now()});bb("status",`${[c.jobNo,c.customer].filter(Boolean).join(" · ")}: ${(STATUSES[c.status]||STATUSES.open).label} → ${STATUSES[status].label}`,c.jobNo||"");toast("Status: "+STATUSES[status].label)}
   catch(_){toast("Couldn't save. Try again");render()}
 }
@@ -513,16 +555,14 @@ function formView(){
       <label>Service company<input id="f_serviceCo" value="${esc(f.serviceCo)}" placeholder="Company doing the work"></label>
       <div class="stack" style="gap:6px"><span class="lbl">Type of job</span><input type="hidden" id="f_jobType" value="${esc(f.jobType||"")}"><div class="chips wrap">${JOBTYPES.map(([k,l])=>`<button type="button" class="chip" data-tog="jobType:${k}" aria-pressed="${listOf(f.jobType).includes(k)}">${l}</button>`).join("")}</div></div>
       <div class="stack" style="gap:6px" ${deptOptions().length?"":"hidden"}><span class="lbl">Department</span><input type="hidden" id="f_dept" value="${esc(f.dept||"")}"><div class="chips wrap">${deptOptions().map(([k,l])=>`<button type="button" class="chip" data-tog="dept:${esc(encodeURIComponent(k))}" aria-pressed="${listOf(f.dept).includes(k)}">${esc(l)}</button>`).join("")}</div></div>
-      <div class="stack" style="gap:6px"><span class="lbl">Status</span><input type="hidden" id="f_status" value="${esc(f.status)}"><div class="chips wrap">${Object.entries(STATUSES).map(([k,v])=>`<button type="button" class="chip" data-status="${k}" aria-pressed="${f.status===k}">${v.label}</button>`).join("")}</div></div>
+      <div class="stack" style="gap:6px"><span class="lbl">Status</span><input type="hidden" id="f_status" value="${esc(f.status)}"><div class="chips wrap">${PICK_ST.map(([k,v])=>`<button type="button" class="chip" data-status="${k}" aria-pressed="${f.status===k}">${v.label}</button>`).join("")}</div></div>
     </fieldset></div>
     <div class="section"><fieldset><legend>Customer</legend>
       <label>Customer / bakery<input id="f_customer" list="custList" autocomplete="off" value="${esc(f.customer)}" placeholder="e.g. store or bakery name"><datalist id="custList">${[...new Set(S.customers.map(c=>c.name))].map(n=>`<option value="${esc(n)}">`).join("")}</datalist></label>
       <div class="grid2 stack-sm"><label>Store / branch<input id="f_site" list="siteList" autocomplete="off" value="${esc(f.site)}"><datalist id="siteList"></datalist></label><label>Site contact<input id="f_contact" value="${esc(f.contact)}" placeholder="Name and number"></label></div>
       <label>Order / ref no.<input id="f_custRef" value="${esc(f.custRef)}"></label>
     </fieldset></div>
-    <div class="section"><fieldset><legend>Travel</legend><div id="kmBox" class="stack" style="gap:10px"></div>
-      <label id="kmLbl">Distance travelled (km)<input id="f_km" type="number" inputmode="decimal" step="any" min="0" value="${esc(f.km||"")}" placeholder="Total km for this job"></label>
-    </fieldset></div>
+    ${travelBlock(f)}
     <div class="section" ${usesMachines()?"":"hidden"}><fieldset><legend>Equipment</legend>
       <div id="machBox" class="stack" style="gap:6px"></div>
       <label>Machine type<input id="f_equipment" list="equipList" value="${esc(f.equipment)}"><datalist id="equipList">${S.company.showMac===true?EQUIP.map(e=>`<option value="${e}">`).join(""):""}</datalist></label>
@@ -762,10 +802,14 @@ document.addEventListener("click",e=>{
   else if(t.id==="fab"){const tl=coTpls();if(tl.length>1){S.view="tplpick";render()}else if(tl.length===1)startForm(null,{tpl:tl[0]});else startForm(null)}
   else if(t.dataset.newtpl){startForm(null,{tpl:t.dataset.newtpl})}
   else if(t.dataset.go){S.profEdit=null;S.view=t.dataset.go;render()}
-  else if(t.dataset.open){S.noteDraft="";S.notePub=false;S.detailId=t.dataset.open;S.confirmDel=false;S.view="detail";render()}
+  else if(t.dataset.open){S.cancelF=null;S.noteDraft="";S.notePub=false;S.detailId=t.dataset.open;S.confirmDel=false;S.view="detail";render()}
   else if(t.dataset.filter){S.filter=t.dataset.filter;render()}
   else if(t.dataset.range)setRange(t.dataset.range);
   else if(t.id==="editOne")startForm(S.cards.find(c=>c.id===S.detailId));
+  else if(t.id==="cancelAsk"){S.cancelF={};S.confirmDel=false;render();$("#cancelBox").scrollIntoView({block:"center"})}
+  else if(t.id==="cancelNo"){S.cancelF=null;render()}
+  else if(t.id==="cancelYes")cancelJob(t);
+  else if(t.id==="cancelUndo")cancelUndo(t);
   else if(t.id==="delAsk"){S.confirmDel=true;render()}
   else if(t.id==="delNo"){S.confirmDel=false;render()}
   else if(t.id==="delYes")deleteCard();
@@ -877,6 +921,7 @@ async function addPhotos(files){
 }
 async function saveCard(){
   readForm();if(S.form.tpl)readTplForm();const f=S.form;
+  if(f.id&&S.cards.find(x=>x.id===f.id)?.status==="cancelled"){toast("This job was cancelled. Only the admin can open it again");return}
   if(!f.jobNo){toast("Add a job number");$("#f_jobNo").focus();return}
   if(f.photos.some(p=>p.uploading)||f.machPhoto?.uploading){toast("Wait for photos to finish saving");return}
   if(!db){toast("Can't reach the job card store. Reopen the app and try again");return}
@@ -907,8 +952,9 @@ async function saveCard(){
   }catch(err){console.error(err);toast("Didn't save. Tap Save again");for(const b of ["#saveTop","#saveBottom"]){const x=$(b);if(x)x.disabled=false}}
 }
 async function deleteCard(){
+  if(!isAdmin)return; // technicians cancel jobs, they never delete them
   const c=S.cards.find(x=>x.id===S.detailId);
-  try{await db.collection("jobcards").doc(S.detailId).delete();for(const [m,k] of [[S.cardNotes,"cardnotes/"],[S.officeNotes,"officenotes/"]])if(m[S.detailId])await db.doc(k+S.detailId).delete();bb("del",[c?.jobNo,c?.customer].filter(Boolean).join(" · "),c?.jobNo||"");if(c?.partsUsed?.length)await applyStock(c.techId,c.partsUsed,[]);S.view="list";toast("Job card deleted");render()}
+  try{await db.collection("jobcards").doc(S.detailId).delete();for(const [m,k] of [[S.cardNotes,"cardnotes/"],[S.officeNotes,"officenotes/"]])if(m[S.detailId])await db.doc(k+S.detailId).delete();bb("del",[c?.jobNo,c?.customer].filter(Boolean).join(" · "),c?.jobNo||"");if(c?.partsUsed?.length&&c.status!=="cancelled")await applyStock(c.techId,c.partsUsed,[]);S.view="list";toast("Job card deleted");render()}
   catch(_){toast("Couldn't delete. Try again")}
 }
 async function saveSettings(){
@@ -1255,11 +1301,11 @@ async function setBillStatus(kind,status){
   const q=kind==="quo",v=q?S.quotes.find(x=>x.id===S.quoId):S.invoices.find(x=>x.id===S.invId);if(!v)return;
   try{await db.doc((q?"quotes/":"invoices/")+v.id).update({status,updatedAt:Date.now()});toast("Status: "+(q?QST:IST)[status][0]);
     // a quote that went to the client: its job card moves to Quote submitted too, unless the job is done
-    const c=q&&status==="submitted"&&S.cards.find(x=>x.id===v.jobId);if(c&&c.status!=="done"&&c.status!=="quoted")await db.doc("jobcards/"+c.id).update({status:"quoted",updatedAt:Date.now()})}
+    const c=q&&status==="submitted"&&S.cards.find(x=>x.id===v.jobId);if(c&&!["done","quoted","cancelled"].includes(c.status))await db.doc("jobcards/"+c.id).update({status:"quoted",updatedAt:Date.now()})}
   catch(_){toast("Couldn't save. Try again");render()}
 }
 function quoListBody(){
-  const ready=S.cards.filter(c=>c.status!=="done"&&!quoFor(c.id)),list=[...S.quotes].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)),qst=v=>QST[v.status]?v.status:"open",shown=S.quoF==="all"?list:list.filter(v=>qst(v)===S.quoF);
+  const ready=S.cards.filter(c=>!["done","cancelled"].includes(c.status)&&!quoFor(c.id)),list=[...S.quotes].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)),qst=v=>QST[v.status]?v.status:"open",shown=S.quoF==="all"?list:list.filter(v=>qst(v)===S.quoF);
   const waiting=list.filter(quoWaits),val=waiting.filter(v=>(v.currency||"ZAR")===invCfg().currency).reduce((a,v)=>a+invTotals(v).total,0);
   return `<div class="stats hero"><div class="stat"><b>${ready.length}</b><span>Open job cards to quote</span></div><div class="stat"><b>${waiting.length}</b><span>Waiting for answer</span></div><div class="stat"><b style="font-size:1.05rem;line-height:1.6;white-space:nowrap">${money(val)}</b><span>Quoted</span></div></div>
     ${ready.length?`<div class="day">Job cards not finished, no quote yet<span>${ready.length}</span></div>`+ready.map(c=>`<div class="mach"><div class="pd"><b>${esc(c.customer||"No customer")}${c.site?", "+esc(c.site):""}</b><span>${esc(c.jobNo)}, ${fmtDate(c.date)}, ${esc((STATUSES[c.status]||STATUSES.open).label)}</span></div><div class="row"><button class="btn primary icon-btn" type="button" data-newquo="${esc(c.id)}">Create quote</button><button class="btn icon-btn" type="button" data-open="${esc(c.id)}">View job card</button></div></div>`).join(""):""}
@@ -1788,7 +1834,8 @@ function applyTheme(t){document.documentElement.dataset.co=t||"";const r=documen
 const TPL={
   "nrb-job":{name:"Job card",title:"JOB CARD",sections:[
     {legend:"Job",fields:[{k:"jobNo",l:"Job no."},{k:"date",l:"Date",t:"date"}]},
-    {legend:"Customer",fields:[{k:"customer",l:"Customer",t:"cust"},{k:"site",l:"Address"},{k:"x.vat",l:"VAT no."},{k:"contact",l:"Contact no.",t:"tel"},{k:"x.email",l:"Email address",t:"email"}]},
+    {legend:"Customer",fields:[{k:"customer",l:"Customer",t:"cust"},{k:"site",l:"Address"},{k:"x.vat",l:"VAT no."},{k:"contact",l:"Contact no.",t:"tel"},{k:"x.email",l:"Email address",t:"email"},{k:"km",l:"Travel (km)",print:"val"}]},
+    {legend:"Travel",travel:1},
     {legend:"Times",fields:[{k:"timeIn",l:"1st time in",t:"time",half:1},{k:"timeOut",l:"1st time out",t:"time",half:1},{k:"x.time2In",l:"2nd time in",t:"time",half:1},{k:"x.time2Out",l:"2nd time out",t:"time",half:1},
       {k:"x.rate",l:"A/H / W / P/H",t:"choice",opts:[["ah","After hours (A/H)"],["w","Weekday (W)"],["ph","Public holiday (P/H)"]]}]},
     {legend:"Work",fields:[{k:"equipment",l:"Equipment"},{k:"work",l:"Work carried out",t:"area"}]},
@@ -1808,7 +1855,8 @@ const TPL={
     {legend:"Job",fields:[{k:"jobNo",l:"JB no."},{k:"date",l:"Date",t:"date"}]},
     {legend:"Call",fields:[{k:"customer",l:"Customer",t:"cust",half:1},{k:"site",l:"Store",t:"store",half:1},{k:"x.town",l:"Town"},{k:"x.calledBy",l:"Call placed by",half:1},{k:"x.position",l:"Position",half:1},{k:"x.callTime",l:"Time",t:"time",half:1},{k:"x.receivedBy",l:"Call received by",half:1},
       {k:"x.prio",l:"Priority",t:"choice",opts:[["urgent","Urgent"],["standard","Standard"],["planned","Planned"]]},{k:"x.instruction",l:"Instruction from person that logged the call",t:"area"}]},
-    {legend:"Site and travel",fields:[{k:"x.location",l:"Location",half:1},{k:"x.vehicle",l:"Vehicle registration",half:1},{k:"x.startKm",l:"Start km",half:1},{k:"x.endKm",l:"End km",half:1},{k:"x.startTime",l:"Start time",t:"time",half:1},{k:"x.endTime",l:"End time",t:"time",half:1}]},
+    {legend:"Travel",travel:1},
+    {legend:"Site and travel",fields:[{k:"x.location",l:"Location",half:1},{k:"x.vehicle",l:"Vehicle registration",half:1},{k:"km",l:"Travel (km)",print:1},{k:"x.startKm",l:"Start km",half:1,old:1},{k:"x.endKm",l:"End km",half:1,old:1},{k:"x.startTime",l:"Start time",t:"time",half:1},{k:"x.endTime",l:"End time",t:"time",half:1}]},
     {legend:"On site",fields:[{k:"x.responsible",l:"Person responsible",half:1},{k:"x.siteDate",l:"Date",t:"date",half:1},{k:"timeIn",l:"Time in",t:"time",half:1},{k:"timeOut",l:"Time out",t:"time",half:1}]},
     {legend:"Equipment",lines:{k:"x.equip",cols:[["equip","Equipment"],["model","Model"],["serial","Serial"]],rows:2}},
     {legend:"Findings",fields:[{k:"x.findings",l:"Findings",t:"area"}]},
@@ -1833,6 +1881,11 @@ function tplTotals(f){
   return {spares:sp,labour:lab,transport:tr,excl:ex,incl:Math.round(ex*(1+vat/100)*100)/100,vat};
 }
 function tplLines(f,L){const have=(tplGet(f,L.k)||[]).map(r=>({...r}));const rows=have.length?have:(L.first||[]).map(r=>({...r}));while(rows.length<Math.max(L.rows,(S.tplRows||{})[L.k]||0))rows.push({});return rows}
+/* which of a section's fields to show: "print" ones only on paper, "old" ones only on cards that already have them */
+const tplFields=(s,c,paper)=>(s.fields||[]).filter(x=>(!x.old||tplGet(c,"x.startKm")||tplGet(c,"x.endKm"))&&(!x.print||paper&&(x.print===1||+tplGet(c,x.k)>0)));
+const travelBlock=f=>`<div class="section"><fieldset><legend>Travel</legend><div id="kmBox" class="stack" style="gap:10px"></div>
+      <label id="kmLbl">Distance travelled (km)<input id="f_km" type="number" inputmode="decimal" step="any" min="0" value="${esc(f.km||"")}" placeholder="Total km for this job"></label>
+    </fieldset></div>`;
 function tplFormView(){
   const f=S.form,T=TPL[f.tpl];
   const fld=x=>{const v=tplGet(f,x.k)??"",id=tplId(x.k);
@@ -1849,8 +1902,8 @@ function tplFormView(){
     ${rows.map((r,i)=>`<div class="tlrow">${L.cols.map(([k,l,t])=>`<input class="${t?"narrow":""}" id="ln_${esc(L.k.replace(".","_"))}_${i}_${k}" ${t?`inputmode="decimal"`:""} value="${esc(r[k]??"")}" aria-label="${esc(l)}">`).join("")}</div>`).join("")}
     <div><button class="btn icon-btn" type="button" data-addline="${esc(L.k)}">${ic("plus")}Add a line</button></div></div>`};
   const tot=tplTotals(f);
-  const sec=s=>`<div class="section"><fieldset><legend>${esc(s.legend)}</legend>
-    ${s.check?check(s.check):""}${s.fields?fields(s.fields):""}${s.lines?lines(s.lines):""}
+  const sec=s=>s.travel?travelBlock(f):`<div class="section"><fieldset><legend>${esc(s.legend)}</legend>
+    ${s.check?check(s.check):""}${s.fields?fields(tplFields(s,f)):""}${s.lines?lines(s.lines):""}
     ${s.van?`<div id="usedBox"></div><p class="hint">Parts picked from the van come off ${f.techId&&f.techId!==meId?esc(techName(f.techId))+"'s":"your"} van stock when you save.</p>`:""}
     ${s.money?`<div class="grid2">${s.money.map(x=>`<label>${esc(x.l)}<input id="${tplId(x.k)}" inputmode="decimal" value="${esc(tplGet(f,x.k)??"")}" placeholder="0.00"></label>`).join("")}</div>
       <div class="tplTot" id="tplTot">${tplTotHtml(tot)}</div>`:""}
@@ -1859,7 +1912,7 @@ function tplFormView(){
     <div class="formbar"><button class="btn icon-btn" id="cancelForm" type="button">Cancel</button><b>${esc(T.name)}</b><button class="btn primary icon-btn" type="submit" id="saveTop">Save</button></div>
     ${T.sections.map(sec).join("")}
     ${tplHasMach(T)?`<div class="section"><fieldset><legend>Machine photo</legend>${machPhotoBlock()}</fieldset></div>`:""}
-    <div class="section"><fieldset><legend>Status</legend><input type="hidden" id="f_status" value="${esc(f.status)}"><div class="chips wrap">${Object.entries(STATUSES).map(([k,v])=>`<button type="button" class="chip" data-status="${k}" aria-pressed="${f.status===k}">${v.label}</button>`).join("")}</div></fieldset></div>
+    <div class="section"><fieldset><legend>Status</legend><input type="hidden" id="f_status" value="${esc(f.status)}"><div class="chips wrap">${PICK_ST.map(([k,v])=>`<button type="button" class="chip" data-status="${k}" aria-pressed="${f.status===k}">${v.label}</button>`).join("")}</div></fieldset></div>
     <div class="section"><fieldset><legend>Photos</legend>
       <div class="row"><label class="btn filebtn">${ic("camera")}Take photo<input id="camIn" type="file" accept="image/*" capture="environment" hidden></label>
       <label class="btn filebtn">Add from gallery<input id="galIn" type="file" accept="image/*" multiple hidden></label></div>
@@ -1872,7 +1925,7 @@ const tplTotHtml=t=>`<div class="row" style="justify-content:space-between"><spa
 function readTplForm(){
   const f=S.form,T=TPL[f.tpl];if(!T)return;
   for(const s of T.sections){
-    for(const x of [...(s.fields||[]),...(s.money||[])]){if(x.t==="choice")continue;const el=$("#"+tplId(x.k));if(el)tplSet(f,x.k,el.value.trim())}
+    for(const x of [...(s.travel?[{k:"km"}]:[]),...(s.fields||[]).filter(x=>!x.print),...(s.money||[])]){if(x.t==="choice")continue;const el=$("#"+tplId(x.k));if(el)tplSet(f,x.k,el.value.trim())}
     if(s.lines){const L=s.lines,box=document.querySelector(`[data-lines="${L.k}"]`),n=+(box?.dataset.n||0),rows=[];
       for(let i=0;i<n;i++){const r={};let any=false;for(const [k] of L.cols){const v=($("#ln_"+L.k.replace(".","_")+"_"+i+"_"+k)?.value||"").trim();r[k]=v;if(v)any=true}if(any)rows.push(r)}
       tplSet(f,L.k,rows)}
@@ -1903,10 +1956,10 @@ async function tplPdf(c,mode,btn){
   doc.setFontSize(9);doc.setFont("helvetica","bold");doc.text(`${T.jobLabel||"JOB"}: ${c.jobNo||""}`,152,13.5);
   doc.setFont("helvetica","normal");doc.setFontSize(7.5);doc.text("Technician name",174,20,{align:"center"});doc.setFontSize(9.5);doc.setFont("helvetica","bold");doc.text(techName(c.techId)||"",174,26,{align:"center"});
   doc.setFont("helvetica","normal");doc.setFontSize(9);doc.text(`Date: ${fmtDate(c.date)}`,152,35);
-  let y=44;doc.setFont("helvetica","bold");doc.setFontSize(12);doc.text(T.title,105,y,{align:"center"});y+=2;
+  let y=44;doc.setFont("helvetica","bold");doc.setFontSize(12);doc.text(T.title,105,y,{align:"center"});y+=2;y=await pdfCancel(doc,c,y,12);
   const tot=tplTotals(c);
   for(const s of T.sections){
-    if(s.fields&&!s.check){const fl=s.fields.filter(x=>!["jobNo","date"].includes(x.k)),val=x=>{let v=tplGet(c,x.k)??"";if(x.t==="choice")v=x.opts.map(([k,l])=>(v===k?"[X] ":"[  ] ")+l.replace(/ \(.*\)/,"")).join("   ");else if(x.t==="date"&&v)v=fmtDate(v);return String(v)};
+    if(s.fields&&!s.check){const fl=tplFields(s,c,true).filter(x=>!["jobNo","date"].includes(x.k)),val=x=>{let v=tplGet(c,x.k)??"";if(x.t==="choice")v=x.opts.map(([k,l])=>(v===k?"[X] ":"[  ] ")+l.replace(/ \(.*\)/,"")).join("   ");else if(x.t==="date"&&v)v=fmtDate(v);return String(v)};
       if(fl.length===1&&fl[0].t==="area"){doc.autoTable({...grid,startY:y+1.5,head:[[s.legend.toUpperCase()]],body:[[{content:val(fl[0]),styles:{minCellHeight:11,valign:"top"}}]]});y=doc.lastAutoTable.finalY}
       else if(fl.length){const rows=[];let pend=null;const B={fontStyle:"bold"};
         for(const x of fl){if(x.half){if(pend){rows.push([{content:pend.l,styles:B},val(pend),{content:x.l,styles:B},val(x)]);pend=null}else pend=x}
@@ -1945,11 +1998,11 @@ function setupPad(){
     const x=cv.getContext("2d");x.scale(d,d);x.lineWidth=2.2;x.lineCap="round";x.lineJoin="round";x.strokeStyle="#141B2D";x.fillStyle="#141B2D"};
   cv._fit();let on=false,lx=0,ly=0;const pos=e=>{const r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
   cv.addEventListener("pointerdown",e=>{e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}on=true;[lx,ly]=pos(e);const x=cv.getContext("2d");x.beginPath();x.arc(lx,ly,1.1,0,6.3);x.fill();
-    S.form._signed=true;S.form._signCleared=false;$("#signHint").hidden=true});
+    const f=S.form||S.cancelF;f._signed=true;f._signCleared=false;$("#signHint").hidden=true});
   cv.addEventListener("pointermove",e=>{if(!on)return;e.preventDefault();const [x1,y1]=pos(e);const x=cv.getContext("2d");x.beginPath();x.moveTo(lx,ly);x.lineTo(x1,y1);x.stroke();lx=x1;ly=y1});
   for(const ev of ["pointerup","pointercancel"])cv.addEventListener(ev,()=>{on=false});
 }
-function clearPad(){const cv=$("#signPad");if(!cv)return;cv._fit();S.form._signed=false;S.form._signCleared=true;$("#signHint").hidden=false}
+function clearPad(){const cv=$("#signPad");if(!cv)return;cv._fit();const f=S.form||S.cancelF;f._signed=false;f._signCleared=true;$("#signHint").hidden=false}
 function signAgain(){$("#signOld").hidden=true;$("#signNew").hidden=false;clearPad()}
 function signSection(f,o){o=o||{};return `<div class="section"><fieldset><legend>${esc(o.legend||"Customer sign-off")}</legend>
       <label>${esc(o.name||"Customer's name")}<input id="f_signName" value="${esc(f.signName||"")}" placeholder="Person signing for the work"></label>
@@ -1966,6 +2019,7 @@ function jobText(c){
   if(c.fault)L.push(`*Fault:* ${c.fault}`);if(c.work)L.push(`*Work done:* ${c.work}`);if(c.partsUsed?.length)L.push(`*Parts:* ${c.partsUsed.map(u=>`${u.qty}x ${u.partNo} ${u.desc}`).join(", ")}`);if(c.loans?.length)L.push(`*Loan machine left:* ${c.loans.map(loanLabel).join(", ")}`);if(c.loanBack?.length)L.push(`*Loan machine collected:* ${c.loanBack.map(loanLabel).join(", ")}`);if(c.parts)L.push(`*Other parts:* ${c.parts}`);if(c.partsNeeded)L.push(`*Parts needed:* ${c.partsNeeded.replace(/\n/g,", ")}`);if(c.notes)L.push(`*Notes:* ${c.notes}`);
   if(clientNoteText(c))L.push(`*Comments:* ${clientNoteText(c)}`);
   if(c.signName)L.push(`*Signed off by:* ${c.signName}`);
+  if(c.status==="cancelled")L.push(`*Cancelled:* ${c.cancel?.reason||""}${c.cancel?.name?` (${c.cancel.name})`:""}`);
   L.push(`*Status:* ${(STATUSES[c.status]||STATUSES.open).label}${h!=null?` · ${h} h on site`:""}`);
   return L.join("\n");
 }
@@ -2062,6 +2116,7 @@ async function pdfJob(c,btn,mode){
     const cl=coLines().slice(0,5);cl.forEach((l,i)=>doc.text(l,196,32+i*3.9,{align:"right"}));
     let y=Math.max(40,32+cl.length*3.9+2);
     if(S.company.showMac===true){doc.setFontSize(10);doc.setTextColor(...INK);doc.text("Authorised service provider for MACADAMS INTERNATIONAL",105,y,{align:"center"})}y+=3;
+    if(c.status==="cancelled")y=await pdfCancel(doc,c,y-1.5,14)+4;
     // store, job type, order and department
     const types=listOf(c.jobType),tick=k=>types.includes(k)?"X":"";
     const dept=labelsOf(c.dept,DEPTS).join(" / ");
@@ -2552,7 +2607,7 @@ function watchLogin(){
 let profile=null,isAdmin=false;const unsubs=[];
 const normUser=v=>String(v||"").trim().toLowerCase().replace(/[^a-z0-9._-]/g,"");
 const errMsg=(err,fallback)=>err?.offline?"Can't reach the server. Check the connection and try again":(err?.msg||fallback);
-function softRender(){if(S.profEdit||S.rateEdit&&$("#rateForm")||S.view==="detail"&&document.activeElement?.id==="nt_text")return;if(!["form","settings","login","wait","invform"].includes(S.view)&&!(S.view==="team"&&S.teamForm)&&!(S.view==="van"&&S.partForm)&&!((S.view==="cust"&&S.addCust)||(S.view==="custgroup"&&(S.addStore||S.grpEdit))||(S.view==="customer"&&S.custEdit))&&!(S.view==="dev"&&S.coForm)&&!(S.view==="dev"&&S.devTab==="bill"&&(S.billSet||document.activeElement?.closest?.("#devBill input"))))render()}
+function softRender(){if(S.view==="detail"&&S.cancelF&&$("#cancelBox")||S.profEdit||S.rateEdit&&$("#rateForm")||S.view==="detail"&&document.activeElement?.id==="nt_text")return;if(!["form","settings","login","wait","invform"].includes(S.view)&&!(S.view==="team"&&S.teamForm)&&!(S.view==="van"&&S.partForm)&&!((S.view==="cust"&&S.addCust)||(S.view==="custgroup"&&(S.addStore||S.grpEdit))||(S.view==="customer"&&S.custEdit))&&!(S.view==="dev"&&S.coForm)&&!(S.view==="dev"&&S.devTab==="bill"&&(S.billSet||document.activeElement?.closest?.("#devBill input"))))render()}
 
 function loginView(){
   const useSrv=!SY.sameOrigin&&(S.useServer??!!SY.url);
@@ -3134,7 +3189,7 @@ function startData(){
 const U=()=>window.Native?.isNative()&&window.Updater;
 applyLook();
 const isIdle=()=>["list","login","wait","dev","cust","customer","custgroup","reports","inv","invview","quoview","van","stocklog","detail","team","techprof"].includes(S.view)
-  &&!S.pick&&!S.partForm&&!S.teamForm&&!S.coForm&&!S.invForm&&!S.form&&!S.profEdit&&!S.addCust&&!S.addStore&&!S.grpEdit&&!S.custEdit&&!S.rateEdit&&!S.billSet&&!S.trBusy
+  &&!S.pick&&!S.partForm&&!S.teamForm&&!S.coForm&&!S.invForm&&!S.form&&!S.profEdit&&!S.addCust&&!S.addStore&&!S.grpEdit&&!S.custEdit&&!S.rateEdit&&!S.billSet&&!S.cancelF&&!S.trBusy
   &&!($("#nt_text")?.value||"").trim()&&!(S.view==="login"&&($("#l_user")?.value||$("#l_pass")?.value||S.loginMode))&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||"");
 function updBar(html){const b=$("#updBar");if(!b)return;b.innerHTML=html||"";b.hidden=!html}
 window.onFlavor=()=>{try{setLogo();render()}catch(_){}};

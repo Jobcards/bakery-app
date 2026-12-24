@@ -263,8 +263,27 @@ async def main():
     await sipho.check("[data-loanback]"); await sipho.click("#saveBottom"); await sipho.wait_for_selector("text=Loan machine collected",timeout=10000)
     await sipho.click("#tabVan"); await sipho.wait_for_selector(".part:has-text('Planetary mixer')"); ok("collected: back on the van, not on loan",await sipho.locator("text=On loan to Bakery D").count()==0)
     await sipho.click("#tabList")
-    for _ in range(2): # tidy up: the rest of the test counts Sipho's cards
-        await sipho.click(".card:has-text('Bakery D')"); await sipho.click("#delAsk"); await sipho.click("#delYes"); await sipho.wait_for_selector("text=Job card deleted")
+    # technicians can't delete job cards: they cancel them, with a reason and the supervisor's signature
+    async def sign(pg):
+        await pg.locator("#signPad").scroll_into_view_if_needed(); bx=await pg.locator("#signPad").bounding_box(); await pg.mouse.move(bx["x"]+30,bx["y"]+30); await pg.mouse.down(); await pg.mouse.move(bx["x"]+120,bx["y"]+60,steps=6); await pg.mouse.move(bx["x"]+180,bx["y"]+25,steps=6); await pg.mouse.up()
+    q=lambda: sipho.evaluate("S.vans[meId].filter(p=>kindOf(p)==='stock').reduce((a,p)=>a+(+p.qty||0),0)")
+    q0=await q(); await newcard(sipho,"Bakery D",photo=False,parts=1); await sipho.click(".card:has-text('Bakery D') >> nth=0"); await sipho.wait_for_selector("#cancelAsk",timeout=20000); q1=await q()
+    ok("technician has Cancel job and no Delete",await sipho.locator("#delAsk").count()==0)
+    n0=await sipho.evaluate("S.cards.length"); await sipho.evaluate("deleteCard()"); ok("and the app refuses a delete underneath too",await sipho.evaluate("S.cards.length")==n0)
+    await sipho.click("#cancelAsk"); await sipho.click("#cancelYes"); await sipho.wait_for_selector("text=Type the reason for cancelling"); await sipho.fill("#cx_reason","Customer closed for the day"); await sipho.click("#cancelYes"); await sipho.wait_for_selector("text=Type the supervisor's name"); await sipho.fill("#cx_name","Mr Naidoo")
+    await sipho.click("#cancelYes"); await sipho.wait_for_selector("text=The supervisor must sign first"); ok("no cancelling without a reason, a name and a signature",await sipho.evaluate("S.cards.find(c=>c.id===S.detailId).status")!="cancelled")
+    await sign(sipho); await sipho.evaluate("softRender()"); await shot(sipho,"x1_cancel.png"); await sipho.click("#cancelYes"); await sipho.wait_for_selector("#cancelInfo",timeout=10000); await sipho.wait_for_timeout(600); await shot(sipho,"x2_cancelled.png")
+    ok("cancelled: no edit, no status list, reason and supervisor shown",await sipho.locator("#editOne,#cardStatus,#cancelAsk,#cancelUndo").count()==0 and "Customer closed for the day" in await sipho.inner_text("#cancelInfo") and "Mr Naidoo" in await sipho.inner_text("#cancelInfo"))
+    ok("its parts went back to the van",q1==q0-1 and await q()==q0,f"{q0} {q1} {await q()}")
+    async with sipho.expect_download() as dl: await sipho.click("#pdfOne")
+    d=await dl.value; await d.save_as("/tmp/cancel.pdf"); txt=subprocess.run(["pdftotext","-layout","/tmp/cancel.pdf","-"],capture_output=True,text=True).stdout; ok("the PDF says cancelled, why and by whom",all(w in txt for w in ["JOB CANCELLED","Customer closed for the day","Mr Naidoo"]))
+    cid=await sipho.evaluate("S.detailId"); await synced(sipho); await admin.click("#tabList"); await admin.wait_for_function("id=>S.cards.find(c=>c.id===id)?.status==='cancelled'",arg=cid,timeout=30000); await admin.evaluate("id=>{S.detailId=id;S.view='detail';render()}",cid)
+    await admin.wait_for_selector("#cancelInfo img[src^='blob:'],#cancelInfo img[src^='data:']",timeout=30000); ok("the admin sees the signature",True)
+    await admin.click("#cancelUndo"); await admin.wait_for_selector("#cardStatus",timeout=10000); ok("only the admin can open it again",await admin.evaluate("id=>{const c=S.cards.find(c=>c.id===id);return c.status!=='cancelled'&&!c.cancel}",cid)); await synced(admin)
+    await sipho.wait_for_function("id=>S.cards.find(c=>c.id===id)?.status!=='cancelled'",arg=cid,timeout=30000); await sipho.click("#tabList"); await admin.click("#tabList")
+    for _ in range(3): # tidy up: the rest of the test counts Sipho's cards
+        await admin.click(".card:has-text('Bakery D')"); await admin.click("#delAsk"); await admin.click("#delYes"); await admin.wait_for_selector("text=Job card deleted"); await admin.wait_for_timeout(300)
+    await synced(admin); await cards(sipho,2); ok("the admin can still delete",True)
     await synced(sipho)
     # new password and switch off
     await admin.click("#tabTeam"); await admin.click(".member:has-text('Sipho') [data-resetpw]"); await admin.fill("#t_pass","brand-new-99"); await admin.click("#teamSave"); await admin.wait_for_selector("text=New password set",timeout=20000)
@@ -434,7 +453,7 @@ async def main():
     await dev2.set_input_files("#c_logo",os.path.join(HERE,"nrb-logo.png")); await dev2.wait_for_selector("#c_logoBox img",timeout=20000); await dev2.click("#coSave"); await dev2.wait_for_selector(".member:has-text('NRB Bakery Equipment')",timeout=30000)
     nctx,nr=await page(b); await login(nr,"nrbadmin","nrb-pass-1"); await nr.wait_for_selector("#fab",timeout=40000); await nr.wait_for_function("S.company.tpl==='nrb'",timeout=30000)
     await nr.click("#fab"); ok("NRB: new asks which of their two layouts",await nr.locator("[data-newtpl]").count()==2)
-    await nr.click("[data-newtpl=nrb-job]"); await nr.fill("#f_customer","Spar Benoni"); await nr.fill("#f_site","12 Main Rd, Benoni"); await nr.fill("#x_vat","4123456789"); await nr.fill("#f_contact","011 555 1234")
+    await nr.click("[data-newtpl=nrb-job]"); await nr.fill("#f_customer","Spar Benoni"); await nr.fill("#f_site","12 Main Rd, Benoni"); await nr.fill("#f_km","35"); await nr.fill("#x_vat","4123456789"); await nr.fill("#f_contact","011 555 1234")
     await nr.fill("#f_timeIn","08:00"); await nr.fill("#f_timeOut","10:30"); await nr.click("[data-xchoice='x.rate|w']"); await nr.fill("#f_equipment","Spiral mixer"); await nr.fill("#f_work","Replaced drive belt")
     await nr.fill("#ln_x_parts_0_desc","Drive belt B52"); await nr.fill("#ln_x_parts_0_price","350"); await nr.fill("#x_labour","900"); await nr.fill("#x_transport","200"); await nr.fill("#f_notes","Customer to replace bowl guard"); await nr.fill("#x_mot1","Motor 1: 7.2 A")
     ok("NRB job card works out the totals (350 + 900 + 200 = 1 450, incl. VAT 1 667.50)","1 667.50" in await nr.inner_text("#tplTot"),await nr.inner_text("#tplTot")); await shot(nr,"n1_nrb_job.png")
@@ -442,7 +461,7 @@ async def main():
     ok("NRB job card saved with its own details",await nr.locator("text=Weekday (W)").count()==1 and await nr.locator("text=Drive belt B52").count()>=1)
     async with nr.expect_download() as dl: await nr.click("#pdfOne")
     d=await dl.value; pth=os.path.join(SHOTS or "/tmp","nrb_job.pdf"); await d.save_as(pth); txt=subprocess.run(["pdftotext","-layout",pth,"-"],capture_output=True,text=True).stdout
-    ok("NRB PDF looks like their book (JOB box, A/H / W / P/H, parts, totals, banking)",all(w in txt for w in ["JOB:","Technician name","A/H / W / P/H","Drive belt B52","Total incl.","ABSA"]),txt[:300])
+    ok("NRB PDF looks like their book (JOB box, A/H / W / P/H, parts, totals, banking)",all(w in txt for w in ["JOB:","Travel (km)","35","Technician name","A/H / W / P/H","Drive belt B52","Total incl.","ABSA"]),txt[:300])
     await nr.click("[data-go=list]"); await nr.click("#fab"); await nr.click("[data-newtpl=nrb-ws]")
     await nr.fill("#f_customer","Spar Benoni"); await nr.fill("#x_broughtBy","Driver Sam"); await nr.fill("#f_equipment","Dough divider")
     await nr.click("[data-chk='x.inc|0|yes']"); await nr.click("[data-chk='x.inc|5|no']"); await nr.click("[data-chk='x.final|2|yes']")
@@ -462,7 +481,7 @@ async def main():
     ok("other companies keep navy and yellow",(await sp.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--yellow').trim().toUpperCase()"))=="#F2D22E")
     await zp.click("#fab"); await zp.wait_for_selector("#x_calledBy",timeout=10000); ok("ZSP: + opens their JB job card straight away",await zp.locator("[data-newtpl]").count()==0)
     await zp.fill("#f_customer","Boxer"); await zp.fill("#f_site","Empangeni"); await zp.fill("#x_town","Empangeni"); await zp.fill("#x_calledBy","Store manager"); await zp.fill("#x_position","Manager"); await zp.fill("#x_receivedBy","Office")
-    await zp.click("[data-xchoice='x.prio|urgent']"); await zp.fill("#x_instruction","Oven not heating"); await zp.fill("#x_location","Bakery"); await zp.fill("#x_vehicle","NDM 12345"); await zp.fill("#x_startKm","1000"); await zp.fill("#x_endKm","1060")
+    await zp.click("[data-xchoice='x.prio|urgent']"); await zp.fill("#x_instruction","Oven not heating"); await zp.fill("#x_location","Bakery"); await zp.fill("#x_vehicle","NDM 12345"); ok("ZSP: start and end km replaced by the Travel block",await zp.locator("#x_startKm").count()==0); await zp.fill("#f_km","60")
     await zp.fill("#ln_x_equip_0_equip","Rational oven"); await zp.fill("#ln_x_equip_0_model","SCC 101"); await zp.fill("#ln_x_equip_0_serial","E11SH1234")
     await zp.fill("#x_findings","Element open circuit"); await zp.fill("#f_work","Replaced element"); await zp.fill("#ln_x_used_0_qty","1"); await zp.fill("#ln_x_used_0_desc","Heating element 9 kW"); await zp.fill("#ln_x_needed_0_qty","1"); await zp.fill("#ln_x_needed_0_desc","Door seal")
     await zp.fill("#x_orderNo","PO 5566"); await zp.click("[data-xchoice='x.complete|yes']"); await zp.fill("#x_rep","Mr Dlamini"); await shot(zp,"z1_zsp_job.png")
@@ -471,7 +490,7 @@ async def main():
     async with zp.expect_download() as dl: await zp.click("#pdfOne")
     d=await dl.value; pth=os.path.join(SHOTS or "/tmp","zsp_job.pdf"); await d.save_as(pth); txt=subprocess.run(["pdftotext","-layout",pth,"-"],capture_output=True,text=True).stdout
     pages=subprocess.run(["pdfinfo",pth],capture_output=True,text=True).stdout
-    ok("ZSP PDF like their book: JB box, call details, equipment, parts used/needed, terms",all(w in txt for w in ["JB:","Call placed by","[X] Urgent","Rational oven","Heating element 9 kW","Door seal","PARTS NEEDED","remain the property of Zululand Service Providers"]),txt[:400])
+    ok("ZSP PDF like their book: JB box, call details, equipment, parts used/needed, terms",all(w in txt for w in ["JB:","Travel (km)","60","Call placed by","[X] Urgent","Rational oven","Heating element 9 kW","Door seal","PARTS NEEDED","remain the property of Zululand Service Providers"]),txt[:400])
     ok("ZSP PDF is one page","Pages:           1" in pages,pages)
     # customers with several stores (big retailers)
     await zp.click("[data-go=list]") if await zp.locator("[data-go=list]").count() else None
@@ -492,9 +511,16 @@ async def main():
     await zp.click("#addCust"); await zp.fill("#nc_name","Spar"); await zp.fill("#nc_site","Arboretum"); await zp.click("#addCustSave"); await zp.wait_for_selector("#grpEdit",timeout=15000)
     await zp.click("#grpEdit"); await zp.fill("#ge_name","SuperSpar"); await zp.click("#grpEditSave"); await zp.wait_for_selector("h2:has-text('SuperSpar')",timeout=10000); ok("a customer can be renamed",True)
     await zp.click("#grpDel"); await zp.click("#grpDelYes"); await zp.wait_for_selector("#addCust",timeout=10000); ok("a customer can be deleted",await zp.locator(".card.cust:has-text('Spar')").count()==0)
-    await zp.click("#addCust"); await zp.fill("#nc_name","Shoprite"); await zp.fill("#nc_site","Richards Bay"); await zp.click("#addCustSave"); await zp.wait_for_timeout(1500)
+    await zp.click("#addCust"); await zp.fill("#nc_name","Shoprite"); await zp.fill("#nc_site","Richards Bay"); await zp.fill("#nc_km","42"); await zp.click("#addCustSave"); await zp.wait_for_timeout(1500)
     await zp.click("#tabList"); await zp.click("#fab"); await zp.wait_for_selector("#f_customer"); await zp.fill("#f_customer","Shoprite"); await zp.press("#f_customer","Tab")
     opts=await zp.eval_on_selector_all("#storeList option","es=>es.map(e=>e.value)"); ok("the job card offers that customer's stores",set(opts)=={"Esikhawini","Richards Bay"},str(opts))
+    # travel: the store's own distance, a custom one, or none
+    await zp.fill("#f_site","Richards Bay"); await zp.press("#f_site","Tab"); await zp.wait_for_selector("[data-km=store][aria-pressed=true]"); ok("store distance fills in by itself",await zp.input_value("#f_km")=="42" and not await zp.is_visible("#f_km")); await shot(zp,"z2_travel.png")
+    await zp.fill("#f_site","Esikhawini"); await zp.press("#f_site","Tab"); await zp.wait_for_timeout(200); ok("another store without a distance doesn't keep it",await zp.input_value("#f_km")=="" and await zp.is_visible("#f_km"))
+    await zp.fill("#f_site","Richards Bay"); await zp.press("#f_site","Tab"); await zp.click("[data-km=none]"); ok("no travel",await zp.input_value("#f_km")=="")
+    await zp.click("[data-km=custom]"); await zp.fill("#f_km","55"); await zp.click("#saveBottom"); await zp.wait_for_selector("#editOne",timeout=20000); await zp.click("#editOne"); await zp.wait_for_selector("#kmBox .chip"); ok("custom distance is kept when the card is opened again",await zp.input_value("#f_km")=="55" and await zp.get_attribute("[data-km=custom]","aria-pressed")=="true")
+    ok("the store keeps its own distance",await zp.evaluate("S.customers.find(c=>c.id==='shoprite--richards-bay').km")==42)
+    ok("an older card keeps its start and end km",await zp.evaluate("tplFields(TPL['zsp-job'].sections.find(s=>s.legend==='Site and travel'),{x:{startKm:'1000',endKm:'1060'}}).some(x=>x.k==='x.endKm')"))
     await zp.click("#cancelForm") if await zp.locator("#cancelForm").count() else None
     # machine photo: taken on the job card, kept on the customer's machine list, shown when a tech picks that machine
     await zp.click("#tabList"); await zp.click("#fab"); await zp.wait_for_selector("#x_calledBy",timeout=10000)
